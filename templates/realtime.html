@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>实时识别</h1>
+        <p class="page-desc">调用服务器摄像头逐帧检测与比对，识别结果以 MJPEG 画面实时回传</p>
+    </div>
+    <div class="page-actions">
+        <button class="btn btn-primary" id="startBtn" type="button">启动实时识别</button>
+        <button class="btn btn-ghost" id="stopBtn" type="button" disabled>停止</button>
+    </div>
+</div>
+
+<div class="grid-realtime">
+    <section class="card">
+        <div class="stage">
+            <img id="liveImg" alt="实时识别画面">
+            <div class="stage-empty" id="stageEmpty">摄像头未启动，点击右上角「启动实时识别」</div>
+            <div class="live-badge" id="liveBadge"><i></i>LIVE</div>
+            <div class="stage-ts" id="stageTs">--:--:--</div>
+        </div>
+
+        <div class="beauty-bar">
+            <label class="beauty-switch" for="rtBeautyToggle">
+                <input type="checkbox" id="rtBeautyToggle">
+                <span class="bs-track"><i></i></span>
+                <span class="bs-label">实时美白</span>
+            </label>
+            <input class="beauty-range" type="range" id="rtBeautyRange" min="0" max="100" step="5" value="40" disabled>
+            <span class="beauty-val" id="rtBeautyVal">关闭</span>
+            <span class="beauty-note">服务端逐帧处理，画面与识别结果同源</span>
+        </div>
+
+        <div class="stat-row">
+            <div class="stat">
+                <div class="s-label">画面内人脸</div>
+                <div class="s-value" id="statFaces">0</div>
+            </div>
+            <div class="stat">
+                <div class="s-label">本次会话识别</div>
+                <div class="s-value" id="statHits">0<small>次</small></div>
+            </div>
+            <div class="stat">
+                <div class="s-label">运行时长</div>
+                <div class="s-value" id="statUptime">00:00</div>
+            </div>
+            <div class="stat">
+                <div class="s-label">特征库人员</div>
+                <div class="s-value" id="statPersons">{{ stats.persons }}</div>
+            </div>
+        </div>
+    </section>
+
+    <aside class="col-right">
+        <section class="card">
+            <div class="card-head">
+                <h2>识别结果</h2>
+                <span class="badge" id="rtState">未启动</span>
+            </div>
+            <ul class="result-list" id="resultList"></ul>
+            <p class="empty" id="resultEmpty">暂无识别结果</p>
+        </section>
+
+        <section class="card">
+            <div class="card-head"><h2>识别参数</h2></div>
+            <div class="meta-list">
+                <div class="meta-row"><span>检测模型</span><b>YuNet</b></div>
+                <div class="meta-row"><span>特征模型</span><b>SFace · 128 维</b></div>
+                <div class="meta-row"><span>判定阈值</span><b class="mono">{{ threshold }}</b></div>
+                <div class="meta-row"><span>摄像头编号</span><b class="mono">CAM 0</b></div>
+                <div class="meta-row"><span>刷新频率</span><b class="mono">500 ms</b></div>
+            </div>
+        </section>
+    </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
+{% endblock %}

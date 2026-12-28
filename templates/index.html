@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LBPH 人脸识别 Web 系统</title>
+<style>
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    background: linear-gradient(135deg, #e0f2fe 0%, #f3e8ff 50%, #fce7f3 100%);
+    color: #222;
+    min-height: 100vh;
+}
+.container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 30px 20px;
+}
+.topbar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+.topbar span {
+    color: #4c1d95;
+    font-weight: 700;
+}
+h1 {
+    text-align: center;
+    margin: 10px 0;
+    font-size: 42px;
+    font-weight: 900;
+    letter-spacing: 4px;
+    background: linear-gradient(90deg, #2563eb, #7c3aed, #ec4899, #f59e0b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(2px 3px 2px rgba(124, 58, 237, 0.35));
+    animation: titleFloat 3s ease-in-out infinite;
+}
+@keyframes titleFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-4px); }
+}
+.sub {
+    text-align: center;
+    color: #6b21a8;
+    margin-bottom: 24px;
+    font-size: 15px;
+    font-weight: 600;
+}
+.status {
+    background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(10px);
+    border-radius: 14px;
+    padding: 16px 20px;
+    margin-bottom: 20px;
+    box-shadow: 0 4px 18px rgba(124, 58, 237, 0.12);
+}
+.users { margin-top: 10px; }
+.user-tag {
+    display: inline-block;
+    background: linear-gradient(135deg, #ede9fe, #fce7f3);
+    color: #7c3aed;
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin: 4px 6px 0 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+.grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+.box {
+    background: rgba(255, 255, 255, 0.9);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 4px 20px rgba(37, 99, 235, 0.1);
+}
+.box h3 {
+    margin-top: 0;
+    color: #1e3a8a;
+    border-left: 4px solid #7c3aed;
+    padding-left: 10px;
+}
+video, img, canvas {
+    width: 100%;
+    max-width: 480px;
+    border-radius: 8px;
+    background: #000;
+    display: block;
+    margin: 10px 0;
+}
+input[type="text"] {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    margin: 8px 0;
+    outline: none;
+}
+input[type="text"]:focus { border-color: #7c3aed; }
+button {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    color: #fff;
+    cursor: pointer;
+    margin: 4px 6px 4px 0;
+    font-weight: 600;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+}
+button:hover { transform: translateY(-2px); }
+button.ghost {
+    background: #f1f5f9;
+    color: #334155;
+    box-shadow: none;
+}
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+    transform: none;
+}
+.tip {
+    margin-top: 10px;
+    font-size: 14px;
+    color: #444;
+}
+.tip.ok { color: #138a36; }
+.tip.err { color: #d93025; }
+.result-img {
+    max-width: 100%;
+    border-radius: 8px;
+    margin-top: 10px;
+}
+hr {
+    border: none;
+    border-top: 1px dashed #c4b5fd;
+    margin: 18px 0;
+}
+@media (max-width: 800px) {
+    .grid { grid-template-columns: 1fr; }
+    h1 { font-size: 30px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="topbar">
+        <span>管理员：{{ session.username }}</span>
+        <a href="/logout"><button class="ghost">退出登录</button></a>
+    </div>
+
+    <h1>✨ 人脸识别 Web 系统 ✨</h1>
+    <div class="sub">YuNet 检测 + SFace 深度特征 · 人脸录入 / 本地入库 / 单图识别 / 网页实时</div>
+
+    <div class="status">
+        <div>
+            已录入：<span id="userCount">0</span> 人 / 每人上限 {{ max_num }} 张
+            <button class="ghost" onclick="loadUsers()">刷新名单</button>
+            <button class="ghost" onclick="rebuildDb()">重建特征库</button>
+        </div>
+        <div class="users" id="userList"></div>
+    </div>
+
+    <div class="grid">
+        <div class="box">
+            <h3>① 人脸录入与实时识别</h3>
+
+            <video id="video" autoplay playsinline></video>
+            <canvas id="canvas" style="display:none"></canvas>
+
+            <input type="text" id="userName" placeholder="输入姓名，例如：张三 / zhangsan">
+
+            <button id="openCamBtn" onclick="openCamera()">打开摄像头</button>
+            <button id="captureBtn" onclick="captureFace()">摄像头采集入库</button>
+
+            <hr>
+
+            <input type="file" id="localFaceInput" accept="image/*">
+            <button onclick="uploadLocalFace()">上传本地照片入库</button>
+
+            <div class="tip" id="camMsg">未操作</div>
+
+            <hr>
+
+            <h3>实时识别（MJPEG）</h3>
+            <img id="realtimeImg" alt="实时识别画面">
+            <button onclick="startRealtime()">启动实时识别</button>
+            <button class="ghost" onclick="stopRealtime()">停止实时识别</button>
+            <div class="tip" id="realtimeMsg">未启动</div>
+        </div>
+
+        <div class="box">
+            <h3>② 上传图片识别</h3>
+            <input type="file" id="fileInput" accept="image/*">
+            <button onclick="recognizeImage()">开始识别</button>
+            <div class="tip" id="uploadMsg">未选择文件</div>
+            <img id="resultImg" class="result-img" alt="识别结果" style="display:none">
+        </div>
+    </div>
+</div>
+
+<script>
+let stream = null;
+let realtimeTimer = null;
+
+function setTip(id, text, type) {
+    const el = document.getElementById(id);
+    el.textContent = text;
+    el.className = "tip " + (type || "");
+}
+
+function handleAuthError(data) {
+    if (data.code === 401) {
+        alert("请先登录管理员账号");
+        location.href = "/login";
+        return true;
+    }
+    return false;
+}
+
+async function loadUsers() {
+    const res = await fetch("/api/users");
+    const data = await res.json();
+    if (handleAuthError(data)) return;
+
+    const users = data.users || {};
+    const names = Object.keys(users);
+
+    document.getElementById("userCount").textContent = names.length;
+    document.getElementById("userList").innerHTML = names
+        .map(n => `<span class="user-tag">${n}（${users[n]}张）</span>`)
+        .join("");
+}
+
+async function rebuildDb() {
+    setTip("camMsg", "正在重建特征库，请稍候…");
+    try {
+        const res = await fetch("/api/rebuild", { method: "POST" });
+        const data = await res.json();
+        if (handleAuthError(data)) return;
+        setTip("camMsg", data.msg, data.code === 1 ? "ok" : "err");
+        if (data.code === 1) loadUsers();
+    } catch (e) {
+        setTip("camMsg", "重建失败：" + e.message, "err");
+    }
+}
+
+async function openCamera() {
+    try {
+        if (stream) {
+            stream.getTracks().forEach(t => t.stop());
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "user" },
+            audio: false
+        });
+        document.getElementById("video").srcObject = stream;
+        setTip("camMsg", "摄像头已打开（浏览器预览）", "ok");
+    } catch (e) {
+        setTip("camMsg", "打不开浏览器摄像头：" + e.message, "err");
+    }
+}
+
+async function captureFace() {
+    const name = document.getElementById("userName").value.trim();
+    if (!name) return setTip("camMsg", "请先填写姓名", "err");
+    if (!stream) return setTip("camMsg", "请先打开摄像头", "err");
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+
+    const fd = new FormData();
+    fd.append("username", name);
+    fd.append("face_img", await new Promise(r => canvas.toBlob(r, "image/jpeg")));
+
+    const res = await fetch("/save_face_web", { method: "POST", body: fd });
+    const data = await res.json();
+    if (handleAuthError(data)) return;
+
+    setTip("camMsg", data.msg, data.code === 1 ? "ok" : "err");
+    if (data.code === 1) loadUsers();
+}
+
+async function uploadLocalFace() {
+    const name = document.getElementById("userName").value.trim();
+    const file = document.getElementById("localFaceInput").files[0];
+    if (!name) return setTip("camMsg", "请先填写姓名", "err");
+    if (!file) return setTip("camMsg", "请先选择一张本地人脸照片", "err");
+
+    const fd = new FormData();
+    fd.append("username", name);
+    fd.append("face_img", file);
+
+    const res = await fetch("/save_face_web", { method: "POST", body: fd });
+    const data = await res.json();
+    if (handleAuthError(data)) return;
+
+    setTip("camMsg", data.msg, data.code === 1 ? "ok" : "err");
+    if (data.code === 1) {
+        document.getElementById("localFaceInput").value = "";
+        loadUsers();
+    }
+}
+
+async function recognizeImage() {
+    const file = document.getElementById("fileInput").files[0];
+    if (!file) return setTip("uploadMsg", "请先选择图片", "err");
+
+    const fd = new FormData();
+    fd.append("file", file);
+    setTip("uploadMsg", "识别中...");
+
+    try {
+        const res = await fetch("/recognize_upload", { method: "POST", body: fd });
+        const data = await res.json();
+        if (handleAuthError(data)) return;
+
+        if (data.code !== 1) {
+            setTip("uploadMsg", data.msg, "err");
+            return;
+        }
+
+        const img = document.getElementById("resultImg");
+        img.src = "data:image/jpeg;base64," + data.image;
+        img.style.display = "block";
+
+        if (!data.faces.length) {
+            setTip("uploadMsg", "未检测到人脸", "err");
+        } else {
+            const text = data.faces
+                .map(f => `${f.name}（${(f.score * 100).toFixed(1)}%）`)
+                .join("、");
+            setTip("uploadMsg", "识别到：" + text, "ok");
+        }
+    } catch (e) {
+        setTip("uploadMsg", "请求失败：" + e.message, "err");
+    }
+}
+
+async function startRealtime() {
+    if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+    }
+
+    const res = await fetch("/realtime_start", { method: "POST" });
+    const data = await res.json();
+    if (handleAuthError(data)) return;
+
+    setTip("realtimeMsg", data.msg, data.code === 1 ? "ok" : "err");
+    if (data.code !== 1) return;
+
+    document.getElementById("realtimeImg").src = "/video_feed?t=" + Date.now();
+
+    if (realtimeTimer) clearInterval(realtimeTimer);
+    realtimeTimer = setInterval(async () => {
+        const statusRes = await fetch("/realtime_status");
+        const status = await statusRes.json();
+        if (handleAuthError(status)) return;
+
+        if (!status.running) {
+            setTip("realtimeMsg", "实时识别已停止", "err");
+            clearInterval(realtimeTimer);
+            realtimeTimer = null;
+            return;
+        }
+
+        if (status.faces && status.faces.length) {
+            const text = status.faces
+                .map(f => `${f.name}（${(f.score * 100).toFixed(1)}%）`)
+                .join("、");
+            setTip("realtimeMsg", "识别到：" + text, "ok");
+        } else {
+            setTip("realtimeMsg", "暂未识别到已录入人员");
+        }
+    }, 500);
+}
+
+async function stopRealtime() {
+    const res = await fetch("/realtime_stop", { method: "POST" });
+    const data = await res.json();
+    if (handleAuthError(data)) return;
+
+    document.getElementById("realtimeImg").src = "";
+    if (realtimeTimer) {
+        clearInterval(realtimeTimer);
+        realtimeTimer = null;
+    }
+    setTip("realtimeMsg", "实时识别已停止", "err");
+}
+
+loadUsers();
+</script>
+</body>
+</html>

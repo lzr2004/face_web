@@ -1,0 +1,10 @@
+{
+  "admins": [
+    {
+      "username": "your_name",
+      "display": "管理员",
+      "password_hash": "第一次启动后由程序按 DEFAULT_ADMINS 生成 scrypt 哈希，请勿手填明文",
+      "created": "2026-01-01 00:00:00"
+    }
+  ]
+}

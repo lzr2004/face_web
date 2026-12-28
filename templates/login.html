@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理员登录 · FaceID 人脸识别平台</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+<style>
+    :root {
+        --fx-cyan: #22d3ee;
+        --fx-blue: #38bdf8;
+        --fx-violet: #a78bfa;
+        --fx-bg: #04070f;
+        --fx-text: #e7eefb;
+        --fx-muted: #8ba0c0;
+    }
+
+    * { box-sizing: border-box; }
+
+    body.login-page {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(1200px 700px at 18% 12%, #0b1c33 0%, transparent 60%),
+                    radial-gradient(900px 600px at 84% 88%, #1a1140 0%, transparent 62%),
+                    var(--fx-bg);
+        color: var(--fx-text);
+        font-family: var(--font, "Microsoft YaHei", "PingFang SC", system-ui, sans-serif);
+        overflow: hidden;
+        position: relative;
+    }
+
+    /* ===== 背景层 ===== */
+    .fx-canvas {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 0;
+        display: block;
+    }
+    .fx-grid {
+        position: fixed;
+        inset: -20% -10% -35% -10%;
+        z-index: 0;
+        background-image:
+            linear-gradient(rgba(56, 189, 248, .10) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(56, 189, 248, .10) 1px, transparent 1px);
+        background-size: 58px 58px, 58px 58px;
+        transform: perspective(620px) rotateX(58deg);
+        transform-origin: 50% 100%;
+        mask-image: linear-gradient(to top, rgba(0, 0, 0, .85), transparent 72%);
+        -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, .85), transparent 72%);
+        animation: gridDrift 12s linear infinite;
+        pointer-events: none;
+    }
+    @keyframes gridDrift {
+        from { background-position: 0 0, 0 0; }
+        to   { background-position: 0 58px, 0 0; }
+    }
+    .fx-scan {
+        position: fixed;
+        left: 0; right: 0; top: -30vh;
+        height: 34vh;
+        z-index: 0;
+        background: linear-gradient(to bottom, transparent, rgba(34, 211, 238, .10) 62%, rgba(34, 211, 238, .28) 96%, transparent);
+        animation: scanDown 7s cubic-bezier(.45, .05, .55, .95) infinite;
+        pointer-events: none;
+    }
+    @keyframes scanDown {
+        0%   { top: -34vh; opacity: 0; }
+        12%  { opacity: 1; }
+        82%  { opacity: .9; }
+        100% { top: 108vh; opacity: 0; }
+    }
+    .fx-vignette {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        background: radial-gradient(ellipse at 50% 45%, transparent 42%, rgba(2, 5, 12, .72) 100%);
+    }
+
+    /* ===== 布局 ===== */
+    .login-shell {
+        position: relative;
+        z-index: 2;
+        min-height: 100vh;
+        display: grid;
+        grid-template-columns: 1.05fr 420px;
+        align-items: center;
+        gap: 56px;
+        padding: 48px clamp(28px, 6vw, 96px);
+        max-width: 1440px;
+        margin: 0 auto;
+    }
+
+    /* ===== 左侧品牌区 ===== */
+    .login-hero { animation: fadeUp .9s cubic-bezier(.2, .8, .2, 1) both; }
+
+    .hero-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; }
+    .hero-mark {
+        width: 42px; height: 42px;
+        display: grid; place-items: center;
+        border-radius: 12px;
+        color: #0a1224;
+        background: linear-gradient(135deg, var(--fx-cyan), var(--fx-violet));
+        box-shadow: 0 0 24px rgba(34, 211, 238, .45);
+    }
+    .hero-brand b { font-size: 16px; letter-spacing: 1.4px; }
+    .hero-brand em {
+        display: block; font-style: normal;
+        font-size: 9.5px; letter-spacing: 3.4px; color: var(--fx-muted);
+        margin-top: 3px;
+    }
+
+    .hero-title {
+        margin: 0 0 16px;
+        font-size: clamp(30px, 3.4vw, 46px);
+        line-height: 1.16;
+        letter-spacing: -.5px;
+        font-weight: 800;
+    }
+    .hero-title span {
+        background: linear-gradient(100deg, var(--fx-cyan), var(--fx-blue) 40%, var(--fx-violet));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        filter: drop-shadow(0 8px 26px rgba(56, 189, 248, .26));
+    }
+    .hero-desc {
+        margin: 0 0 20px;
+        max-width: 34em;
+        font-size: 13.5px;
+        line-height: 1.85;
+        color: var(--fx-muted);
+    }
+
+    .hero-typing {
+        display: flex; align-items: center; gap: 9px;
+        height: 26px;
+        margin-bottom: 30px;
+        font-size: 13px;
+        color: #b9d7f5;
+        letter-spacing: .3px;
+    }
+    .hero-typing .tick {
+        width: 7px; height: 7px; border-radius: 50%;
+        background: var(--fx-cyan);
+        box-shadow: 0 0 12px var(--fx-cyan);
+        animation: tickPulse 1.6s ease-in-out infinite;
+        flex: none;
+    }
+    @keyframes tickPulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: .35; transform: scale(.72); }
+    }
+    .hero-typing .caret {
+        display: inline-block;
+        width: 8px; height: 15px;
+        background: var(--fx-cyan);
+        animation: caretBlink 1s steps(1) infinite;
+        flex: none;
+    }
+    @keyframes caretBlink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+
+    .hero-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        max-width: 560px;
+    }
+    .hero-stats li {
+        padding: 13px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(56, 189, 248, .16);
+        background: linear-gradient(160deg, rgba(13, 26, 46, .78), rgba(8, 14, 28, .5));
+        backdrop-filter: blur(6px);
+        transition: border-color .3s, transform .3s;
+    }
+    .hero-stats li:hover { border-color: rgba(34, 211, 238, .5); transform: translateY(-2px); }
+    .hero-stats strong {
+        display: block;
+        font-size: 19px;
+        letter-spacing: -.3px;
+        color: #dff2ff;
+        font-variant-numeric: tabular-nums;
+    }
+    .hero-stats small { font-size: 10.5px; color: var(--fx-muted); letter-spacing: 1px; }
+
+    /* ===== 右侧登录卡 ===== */
+    .login-card {
+        position: relative;
+        border-radius: 20px;
+        padding: 34px 30px 26px;
+        background: linear-gradient(165deg, #0f182c 0%, #070d1b 100%);
+        border: 1px solid rgba(56, 189, 248, .24);
+        box-shadow: 0 40px 90px rgba(1, 4, 12, .82), inset 0 1px 0 rgba(255, 255, 255, .06);
+        animation: fadeUp .9s cubic-bezier(.2, .8, .2, 1) both;
+        overflow: hidden;
+    }
+    .card-aura {
+        position: absolute;
+        inset: -46px;
+        z-index: 0;
+        pointer-events: none;
+        background: radial-gradient(closest-side, rgba(34, 211, 238, .28), transparent 72%),
+                    radial-gradient(closest-side at 80% 85%, rgba(167, 139, 250, .26), transparent 70%);
+        filter: blur(26px);
+        animation: auraBreathe 8s ease-in-out infinite;
+    }
+    @keyframes auraBreathe {
+        0%, 100% { opacity: .55; transform: scale(1); }
+        50% { opacity: .95; transform: scale(1.06); }
+    }
+    .card-sweep {
+        position: absolute;
+        top: 0; left: 0; right: 0;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, var(--fx-cyan), transparent);
+        animation: sweepX 4.2s linear infinite;
+    }
+    @keyframes sweepX {
+        0% { transform: translateX(-100%); opacity: .2; }
+        50% { opacity: 1; }
+        100% { transform: translateX(100%); opacity: .2; }
+    }
+    .hud { position: absolute; width: 16px; height: 16px; border: 1.6px solid rgba(34, 211, 238, .75); z-index: 1; }
+    .hud.tl { top: 12px; left: 12px; border-right: 0; border-bottom: 0; border-radius: 4px 0 0 0; }
+    .hud.tr { top: 12px; right: 12px; border-left: 0; border-bottom: 0; border-radius: 0 4px 0 0; }
+    .hud.bl { bottom: 12px; left: 12px; border-right: 0; border-top: 0; border-radius: 0 0 0 4px; }
+    .hud.br { bottom: 12px; right: 12px; border-left: 0; border-top: 0; border-radius: 0 0 4px 0; }
+
+    .card-inner { position: relative; z-index: 2; }
+
+    .fx-head { margin-bottom: 22px; }
+    .card-badge {
+        display: inline-flex; align-items: center; gap: 7px;
+        padding: 5px 10px;
+        margin-bottom: 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(34, 211, 238, .3);
+        background: rgba(34, 211, 238, .08);
+        font-size: 10px;
+        letter-spacing: 2.4px;
+        color: #7fe2f4;
+    }
+    .card-badge i {
+        width: 6px; height: 6px; border-radius: 50%;
+        background: #34d399;
+        box-shadow: 0 0 10px #34d399;
+        animation: tickPulse 1.8s ease-in-out infinite;
+    }
+    .fx-head h1 { margin: 0 0 7px; font-size: 21px; letter-spacing: .2px; color: #f1f8ff; }
+    .fx-head p { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--fx-muted); }
+
+    .fx-msg {
+        margin: 0 0 16px;
+        padding: 10px 13px;
+        border-radius: 10px;
+        font-size: 12.5px;
+        color: #ffc9c9;
+        background: rgba(220, 38, 38, .13);
+        border: 1px solid rgba(248, 113, 113, .42);
+        box-shadow: 0 0 24px rgba(248, 113, 113, .18);
+        animation: shake .5s cubic-bezier(.36, .07, .19, .97);
+    }
+    @keyframes shake {
+        10%, 90% { transform: translateX(-2px); }
+        30%, 70% { transform: translateX(4px); }
+        50% { transform: translateX(-4px); }
+    }
+
+    .fx-field { display: block; margin-bottom: 15px; }
+    .fx-label {
+        display: block;
+        margin-bottom: 7px;
+        font-size: 11.5px;
+        letter-spacing: 1.4px;
+        color: #86a3c4;
+    }
+    .fx-control {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        height: 46px;
+        padding: 0 13px;
+        border-radius: 11px;
+        background: rgba(6, 12, 24, .86);
+        border: 1px solid rgba(94, 128, 168, .34);
+        transition: border-color .25s, box-shadow .25s, background .25s;
+    }
+    .fx-control svg { flex: none; color: #5f7d9e; transition: color .25s; }
+    .fx-control:focus-within {
+        border-color: rgba(34, 211, 238, .8);
+        background: rgba(8, 16, 32, .95);
+        box-shadow: 0 0 0 3px rgba(34, 211, 238, .1), 0 0 26px rgba(34, 211, 238, .16);
+    }
+    .fx-control:focus-within svg { color: var(--fx-cyan); }
+    .fx-input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: #eef6ff;
+        font-size: 14px;
+        font-family: inherit;
+        letter-spacing: .3px;
+    }
+    .fx-input::placeholder { color: #556e8b; letter-spacing: .2px; }
+    .fx-input:-webkit-autofill {
+        -webkit-text-fill-color: #eef6ff;
+        transition: background-color 9999s ease-in-out 0s;
+    }
+
+    .fx-btn {
+        position: relative;
+        width: 100%;
+        height: 47px;
+        margin-top: 8px;
+        border: 0;
+        border-radius: 11px;
+        cursor: pointer;
+        overflow: hidden;
+        color: #041018;
+        font-size: 14.5px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        font-family: inherit;
+        background: linear-gradient(100deg, var(--fx-cyan), #60a5fa 52%, var(--fx-violet));
+        box-shadow: 0 12px 30px rgba(34, 211, 238, .32);
+        transition: transform .2s, box-shadow .25s, filter .25s;
+    }
+    .fx-btn:hover { transform: translateY(-2px); box-shadow: 0 18px 38px rgba(34, 211, 238, .42); filter: saturate(1.12); }
+    .fx-btn:active { transform: translateY(0) scale(.995); }
+    .fx-btn:disabled { cursor: progress; filter: saturate(.7); transform: none; }
+    .fx-btn b {
+        position: absolute;
+        top: 0; bottom: 0;
+        width: 46%;
+        left: -60%;
+        background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .62), transparent);
+        transform: skewX(-18deg);
+        animation: sheen 3.4s ease-in-out infinite;
+    }
+    @keyframes sheen {
+        0%, 62% { left: -60%; }
+        100% { left: 120%; }
+    }
+
+    .card-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 18px;
+        padding-top: 14px;
+        border-top: 1px solid rgba(94, 128, 168, .18);
+        font-size: 11px;
+        color: #6d87a6;
+    }
+    .card-foot .clock { font-variant-numeric: tabular-nums; letter-spacing: .6px; }
+    .card-tip {
+        margin: 12px 0 0;
+        font-size: 11px;
+        line-height: 1.7;
+        color: #6d87a6;
+        text-align: center;
+    }
+    .card-tip code {
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(56, 189, 248, .12);
+        color: #8fd8ef;
+        font-family: inherit;
+    }
+
+    .login-foot {
+        position: fixed;
+        left: 0; right: 0; bottom: 14px;
+        z-index: 2;
+        text-align: center;
+        font-size: 10.5px;
+        letter-spacing: 1.6px;
+        color: #465b78;
+        pointer-events: none;
+    }
+
+    @keyframes fadeUp {
+        from { opacity: 0; transform: translateY(22px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 1024px) {
+        body.login-page { overflow-x: hidden; overflow-y: auto; }
+        .login-shell {
+            display: block;
+            padding: 40px 18px 56px;
+        }
+        .login-hero { display: none; }
+        .login-card { width: 100%; max-width: 440px; margin: 0 auto; }
+        .login-foot { position: static; padding: 0 0 18px; }
+    }
+    @media (max-width: 480px) {
+        .login-card { padding: 28px 20px 22px; border-radius: 16px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .fx-scan, .fx-grid, .card-sweep, .fx-btn b, .card-aura { animation: none !important; }
+    }
+</style>
+</head>
+<body class="login-page">
+<canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
+<div class="fx-grid" aria-hidden="true"></div>
+<div class="fx-scan" aria-hidden="true"></div>
+<div class="fx-vignette" aria-hidden="true"></div>
+
+<main class="login-shell">
+    <section class="login-hero">
+        <div class="hero-brand">
+            <span class="hero-mark">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                    <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+                    <circle cx="12" cy="11" r="2.6"/>
+                    <path d="M8.2 17c.7-1.6 2-2.5 3.8-2.5s3.1.9 3.8 2.5"/>
+                </svg>
+            </span>
+            <span>
+                <b>FaceID</b>
+                <em>FACE RECOGNITION PLATFORM</em>
+            </span>
+        </div>
+
+        <h1 class="hero-title">人脸识别<br><span>身份核验平台</span></h1>
+        <p class="hero-desc">
+            YuNet 深度检测 + SFace 128 维特征比对，本地推理、数据不出内网；
+            支持实时识别、批量比对与识别留痕，适用于门禁考勤与人员核验演示。
+        </p>
+
+        <div class="hero-typing">
+            <span class="tick"></span>
+            <span id="fxType"></span>
+            <span class="caret"></span>
+        </div>
+
+        <ul class="hero-stats">
+            <li><strong>{{ stats.persons }}</strong><small>已入库人员</small></li>
+            <li><strong>{{ stats.samples }}</strong><small>人脸样本</small></li>
+            <li><strong>{{ '%.3f' % stats.threshold }}</strong><small>相似度阈值</small></li>
+            <li><strong>128D</strong><small>SFace 特征</small></li>
+        </ul>
+    </section>
+
+    <section class="login-card">
+        <div class="card-aura" aria-hidden="true"></div>
+        <div class="card-sweep" aria-hidden="true"></div>
+        <span class="hud tl" aria-hidden="true"></span>
+        <span class="hud tr" aria-hidden="true"></span>
+        <span class="hud bl" aria-hidden="true"></span>
+        <span class="hud br" aria-hidden="true"></span>
+
+        <div class="card-inner">
+            <form method="post" id="loginForm" autocomplete="on">
+                <div class="fx-head">
+                    <span class="card-badge"><i></i>SECURE ACCESS</span>
+                    <h1>管理员登录</h1>
+                    <p>登录后可访问人脸录入、实时识别、结果对比与识别记录</p>
+                </div>
+
+                {% if msg %}
+                <div class="fx-msg">{{ msg }}</div>
+                {% endif %}
+
+                <label class="fx-field">
+                    <span class="fx-label">管理员账号</span>
+                    <span class="fx-control">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                            <circle cx="12" cy="8" r="3.4"/>
+                            <path d="M4.8 20c.9-3.6 3.6-5.4 7.2-5.4s6.3 1.8 7.2 5.4"/>
+                        </svg>
+                        <input class="fx-input" type="text" name="username" placeholder="请输入账号" required autocomplete="username" autofocus>
+                    </span>
+                </label>
+
+                <label class="fx-field">
+                    <span class="fx-label">登录密码</span>
+                    <span class="fx-control">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                            <rect x="4.5" y="10" width="15" height="10" rx="2.4"/>
+                            <path d="M8.2 10V7.6a3.8 3.8 0 0 1 7.6 0V10"/>
+                            <circle cx="12" cy="15" r="1.1" fill="currentColor" stroke="none"/>
+                        </svg>
+                        <input class="fx-input" type="password" name="password" placeholder="请输入密码" required autocomplete="current-password">
+                    </span>
+                </label>
+
+                <button class="fx-btn" type="submit" id="loginBtn"><b></b><span id="loginBtnText">登 录</span></button>
+
+                <div class="card-foot">
+                    <span>本地服务 · 127.0.0.1</span>
+                    <span class="clock" id="fxClock">--:--:--</span>
+                </div>
+                <p class="card-tip">默认账号 <code>{{ stats.default_user if stats and stats.default_user else 'lzr' }}</code>，登录后可在「账号管理」中添加更多管理员</p>
+            </form>
+        </div>
+    </section>
+</main>
+
+<footer class="login-foot">FACEID · YUNET + SFACE · LOCAL INFERENCE</footer>
+
+<script src="{{ url_for('static', filename='js/login-fx.js') }}"></script>
+</body>
+</html>

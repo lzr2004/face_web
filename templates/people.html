@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>人员库</h1>
+        <p class="page-desc">face_database 下每个文件夹就是一个人；这里可以删单张样本、删整人、改姓名，改动后自动重建特征库</p>
+    </div>
+    <div class="page-actions">
+        <span class="pill" id="peoplePill">共 {{ people | length }} 人 / {{ stats.photos }} 张</span>
+        <button class="btn btn-ghost btn-sm" id="refreshBtn" type="button">刷新</button>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('index') }}">录入新人</a>
+    </div>
+</div>
+
+<div class="people-grid" id="peopleGrid">
+    {% for p in people %}
+    <section class="card person-card">
+        <div class="pc-head">
+            {% if p.photos %}
+            <img class="pc-avatar" src="{{ p.photos[0].url }}" alt="{{ p.name }}">
+            {% endif %}
+            <div class="pc-title">
+                <div class="pc-name">{{ p.name }}</div>
+                <div class="pc-meta">{{ p.count }} / {{ max_num }} 张{% if p.full %} · 已满{% endif %}</div>
+            </div>
+        </div>
+
+        <div class="pc-thumbs">
+            {% for ph in p.photos %}
+            <span class="thumb" title="删除这张样本">
+                <img src="{{ ph.url }}" alt="">
+                <button class="thumb-del" type="button" data-name="{{ p.name }}" data-file="{{ ph.file }}">×</button>
+            </span>
+            {% endfor %}
+        </div>
+
+        <div class="pc-meta-line">
+            <span>最近录入 {{ p.last_time or '—' }}</span>
+            <span>录入人 {{ (p.operators | join(' / ')) or '—' }}</span>
+        </div>
+
+        <div class="pc-ops">
+            <button class="btn btn-ghost btn-sm" type="button" data-rename="{{ p.name }}">重命名</button>
+            <button class="btn btn-danger btn-sm" type="button" data-del="{{ p.name }}">删除人员</button>
+        </div>
+    </section>
+    {% endfor %}
+</div>
+
+<p class="empty" id="peopleEmpty" {% if people %}hidden{% endif %}>人员库还是空的，先去「人脸录入」采集一个。</p>
+<p class="tip" id="peopleMsg">删除样本或人员会立即重建特征库，正在运行的实时识别会自动使用新库。</p>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/people.js') }}"></script>
+{% endblock %}

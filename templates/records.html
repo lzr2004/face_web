@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>识别记录</h1>
+        <p class="page-desc">上传识别、结果对比、实时识别都会留痕，可按姓名 / 来源 / 时间筛选，导出 Excel（列宽已预设）或 CSV</p>
+    </div>
+    <div class="page-actions">
+        <span class="pill" id="totalPill">共 {{ record_total }} 条</span>
+        <button class="btn btn-ghost btn-sm" id="exportCsvBtn" type="button">CSV</button>
+        <button class="btn btn-ghost btn-sm" id="exportBtn" type="button">导出 Excel</button>
+        <button class="btn btn-primary btn-sm" id="refreshBtn" type="button">刷新</button>
+    </div>
+</div>
+
+<div class="stat-row">
+    <div class="stat">
+        <div class="s-label">今日识别</div>
+        <div class="s-value" id="sToday">{{ record_stats.today_total }}<small>次</small></div>
+    </div>
+    <div class="stat">
+        <div class="s-label">今日通过率</div>
+        <div class="s-value" id="sRate">{{ record_stats.today_rate }}<small>%</small></div>
+    </div>
+    <div class="stat">
+        <div class="s-label">累计识别</div>
+        <div class="s-value" id="sTotal">{{ record_stats.total }}<small>次</small></div>
+    </div>
+    <div class="stat">
+        <div class="s-label">识别到的人</div>
+        <div class="s-value" id="sPersons">{{ record_stats.persons }}<small>人</small></div>
+    </div>
+</div>
+
+<div class="grid-enroll" style="margin-top:16px">
+    <section class="card">
+        <div class="card-head">
+            <h2>识别明细</h2>
+            <span class="count" id="listInfo">最新在前</span>
+        </div>
+
+        <div class="filter-row">
+            <input class="input" id="fName" type="text" placeholder="姓名包含…" autocomplete="off">
+            <select class="input" id="fSource">
+                <option value="">全部来源</option>
+                <option value="上传识别">上传识别</option>
+                <option value="结果对比">结果对比</option>
+                <option value="实时识别">实时识别</option>
+            </select>
+            <select class="input" id="fRange">
+                <option value="all">全部时间</option>
+                <option value="today">今天</option>
+                <option value="7d">近 7 天</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" id="filterBtn" type="button">筛选</button>
+        </div>
+
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>时间</th>
+                    <th>姓名</th>
+                    <th>相似度</th>
+                    <th>结果</th>
+                    <th>来源</th>
+                    <th>操作人</th>
+                </tr>
+            </thead>
+            <tbody id="recordBody">
+                {% for r in records %}
+                <tr>
+                    <td class="mono muted">{{ r.time }}</td>
+                    <td class="mono">{{ r.name }}</td>
+                    <td class="mono">{{ '%.1f' % (r.score * 100) }}%</td>
+                    <td>
+                        {% if r.passed %}<span class="badge badge-ok">通过</span>
+                        {% else %}<span class="badge badge-err">未匹配</span>{% endif %}
+                    </td>
+                    <td>{{ r.source }}</td>
+                    <td>{{ r.operator }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <p class="empty" id="recordEmpty" {% if records %}hidden{% endif %}>还没有识别记录，去「实时识别」或「结果对比」跑一次就会出现在这里。</p>
+
+        <div class="pager">
+            <button class="btn btn-ghost btn-sm" id="prevPage" type="button">上一页</button>
+            <span id="pageInfo">1 / 1</span>
+            <button class="btn btn-ghost btn-sm" id="nextPage" type="button">下一页</button>
+        </div>
+    </section>
+
+    <aside class="col-right">
+        <section class="card">
+            <div class="card-head"><h2>识别最多的人</h2><span class="count">Top 5</span></div>
+            <ul class="bar-list" id="topList">
+                {% for t in record_stats.top %}
+                <li class="bar-item">
+                    <span class="bar-name">{{ t.name }}</span>
+                    <span class="bar-track"><i style="width: {{ (t.count * 100 / record_stats.top[0].count) | round(0) }}%"></i></span>
+                    <b class="bar-value">{{ t.count }}</b>
+                </li>
+                {% endfor %}
+            </ul>
+            <p class="empty" id="topEmpty" {% if record_stats.top %}hidden{% endif %}>还没有通过识别的记录</p>
+        </section>
+
+        <section class="card">
+            <div class="card-head"><h2>相似度分布</h2><span class="count">全部记录</span></div>
+            <ul class="dist-list" id="distList">
+                {% set labels = ['<30%', '30-50%', '50-70%', '70-85%', '≥85%'] %}
+                {% set maxv = record_stats.buckets | max %}
+                {% for b in record_stats.buckets %}
+                <li class="dist-item">
+                    <span class="dist-label">{{ labels[loop.index0] }}</span>
+                    <span class="bar-track"><i style="width: {{ (b * 100 / maxv) | round(0) if maxv else 0 }}%"></i></span>
+                    <b class="bar-value">{{ b }}</b>
+                </li>
+                {% endfor %}
+            </ul>
+            <p class="side-note">低于阈值判为「未匹配」，会落在分布左侧；阈值可在左侧栏底部调整。</p>
+        </section>
+    </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/records.js') }}"></script>
+{% endblock %}

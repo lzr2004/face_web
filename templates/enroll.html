@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>人脸录入</h1>
+        <p class="page-desc">通过摄像头或本地照片采集人脸，写入 face_database 并同步更新特征库</p>
+    </div>
+    <div class="page-actions">
+        <span class="pill">每人上限 {{ max_num }} 张</span>
+        <button class="btn btn-ghost btn-sm" id="refreshBtn" type="button">刷新名单</button>
+    </div>
+</div>
+
+<div class="grid-enroll">
+    <!-- ===== 采集区 ===== -->
+    <section class="card">
+        <div class="card-head">
+            <h2>人脸采集</h2>
+            <div class="seg" id="sourceSeg">
+                <button class="seg-btn is-active" type="button" data-source="camera">摄像头采集</button>
+                <button class="seg-btn" type="button" data-source="file">上传照片</button>
+            </div>
+        </div>
+
+        <!-- 摄像头视图 -->
+        <div class="capture-view" id="viewCamera">
+            <video id="video" autoplay playsinline muted></video>
+            <div class="capture-empty" id="camEmpty">摄像头未开启，点击下方「打开摄像头」</div>
+            <span class="corner tl"></span><span class="corner tr"></span>
+            <span class="corner bl"></span><span class="corner br"></span>
+            <div class="countdown" id="countdown" hidden><b>3</b><small>保持正脸</small></div>
+            <div class="live-quality" id="liveQuality" hidden></div>
+        </div>
+
+        <!-- 上传视图 -->
+        <div class="capture-view" id="viewFile" hidden>
+            <label class="dropzone" id="dropzone" for="localFaceInput">
+                <svg class="dz-icon" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+                    <path d="M12 16V5m0 0L8 9m4-4 4 4"/>
+                    <path d="M4 15v2.5A2.5 2.5 0 0 0 6.5 20h11A2.5 2.5 0 0 0 20 17.5V15"/>
+                </svg>
+                <strong>点击或拖拽上传人脸照片</strong>
+                <span>支持 JPG / PNG / BMP，建议正脸、光线均匀</span>
+                <img id="facePreview" alt="" hidden>
+            </label>
+            <input type="file" id="localFaceInput" accept="image/*" hidden>
+        </div>
+        <canvas id="canvas" hidden></canvas>
+
+        <div class="capture-bar">
+            <label class="field">
+                <span class="field-label">姓名</span>
+                <input class="input" id="userName" type="text" placeholder="例如：张三" autocomplete="off">
+            </label>
+            <button class="btn btn-ghost" id="openCamBtn" type="button">打开摄像头</button>
+            <button class="btn btn-primary" id="captureBtn" type="button">倒计时采集</button>
+            <button class="btn btn-ghost" id="burstBtn" type="button">连拍补满</button>
+            <button class="btn btn-primary" id="uploadLocalBtn" type="button" hidden>上传入库</button>
+        </div>
+
+        <div class="beauty-bar">
+            <label class="beauty-switch" for="beautyToggle">
+                <input type="checkbox" id="beautyToggle">
+                <span class="bs-track"><i></i></span>
+                <span class="bs-label">美颜美白</span>
+            </label>
+            <input class="beauty-range" type="range" id="beautyRange" min="0" max="100" step="5" value="40" disabled>
+            <span class="beauty-val" id="beautyVal">40%</span>
+            <span class="beauty-note">美白后的照片直接入库，特征也在这张图上提取</span>
+        </div>
+
+        <div class="quality-box" id="qualityBox" hidden>
+            <div class="q-head">
+                <span class="q-title">采集质量</span>
+                <b class="q-score" id="qScore">--</b>
+                <span class="badge" id="qLevel">--</span>
+            </div>
+            <div class="q-bar"><i id="qBar"></i></div>
+            <div class="q-meta" id="qMeta"></div>
+            <p class="q-hint" id="qHint"></p>
+        </div>
+
+        <p class="tip" id="camMsg">正脸对准取景框，点「倒计时采集」会有 3 秒准备时间</p>
+
+        <div class="progress-row">
+            <span>当前进度</span>
+            <div class="progress"><i id="captureProgress"></i></div>
+            <span id="captureProgressText">0 / {{ max_num }}</span>
+        </div>
+    </section>
+
+    <!-- ===== 右侧信息 ===== -->
+    <aside class="col-right">
+        <section class="card">
+            <div class="card-head">
+                <h2>最近录入</h2>
+                <button class="link-btn" id="refreshRecent" type="button">刷新</button>
+            </div>
+            <ul class="face-list" id="recentList">
+                <li class="empty">加载中…</li>
+            </ul>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2>已录入人员</h2>
+                <span class="count" id="personCount">0 人</span>
+            </div>
+            <div class="chips" id="userChips">
+                <span class="empty">暂无数据</span>
+            </div>
+        </section>
+    </aside>
+</div>
+
+<!-- ===== 录入记录：谁录的 ===== -->
+<section class="card log-card">
+    <div class="card-head">
+        <h2>录入记录</h2>
+        <div style="display:flex;align-items:center;gap:12px">
+            <span class="count" id="logTotal">共 {{ enroll_log | length }} 人</span>
+            <button class="link-btn" id="refreshLog" type="button">刷新</button>
+        </div>
+    </div>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>姓名</th>
+                <th>样本数</th>
+                <th>录入人</th>
+                <th>最近录入时间</th>
+            </tr>
+        </thead>
+        <tbody id="logBody">
+            {% for item in enroll_log %}
+            <tr>
+                <td class="mono">{{ item.name }}</td>
+                <td>{{ item.count }} 张</td>
+                <td>{{ item.operators | join(' / ') }}</td>
+                <td class="mono muted">{{ item.last_time }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <p class="empty" id="logEmpty" {% if enroll_log %}hidden{% endif %}>还没有录入记录，采集第一张人脸后会在这里显示操作人。</p>
+    <p class="tip">每次采集都会记下当前登录的管理员，方便核对样本来源。</p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/beauty.js') }}"></script>
+<script src="{{ url_for('static', filename='js/enroll.js') }}"></script>
+{% endblock %}

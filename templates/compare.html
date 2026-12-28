@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>结果对比</h1>
+        <p class="page-desc">上传一张图片，逐张人脸与特征库做余弦相似度比对，给出判定结果与匹配样本</p>
+    </div>
+    <div class="page-actions">
+        <span class="pill">判定阈值 {{ threshold }}</span>
+        <button class="btn btn-ghost btn-sm" id="exportBtn" type="button" disabled>导出标注图</button>
+        <button class="btn btn-ghost btn-sm" id="resetBtn" type="button">清空结果</button>
+    </div>
+</div>
+
+<section class="card upload-bar">
+    <label class="dropzone dz-inline" id="dropzone" for="fileInput">
+        <svg class="dz-icon" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M12 16V5m0 0L8 9m4-4 4 4"/>
+            <path d="M4 15v2.5A2.5 2.5 0 0 0 6.5 20h11A2.5 2.5 0 0 0 20 17.5V15"/>
+        </svg>
+        <div class="dz-text">
+            <strong>点击或拖拽上传待比对图片</strong>
+            <span>支持 JPG / PNG / BMP，可同时包含多张人脸</span>
+        </div>
+    </label>
+    <input type="file" id="fileInput" accept="image/*" hidden>
+    <div class="upload-thumb" id="queryThumb">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <rect x="3.5" y="5" width="17" height="14" rx="2.5"/>
+            <circle cx="9" cy="10.5" r="1.6"/>
+            <path d="m5 17 4.5-4.5 3 3L16 12l3.5 5"/>
+        </svg>
+    </div>
+    <button class="btn btn-primary" id="compareBtn" type="button">开始对比</button>
+</section>
+
+<section class="card annotated" id="annotatedCard" hidden>
+    <div class="card-head">
+        <h2>检测与标注结果</h2>
+        <span class="badge" id="faceCountBadge">0 张人脸</span>
+    </div>
+    <img id="annotatedImg" alt="检测结果">
+</section>
+
+<div class="cmp-summary" id="cmpSummary" hidden>
+    <span class="sum-chip">本次人脸 <b id="sumTotal">0</b></span>
+    <span class="sum-chip sum-ok">通过 <b id="sumPassed">0</b></span>
+    <span class="sum-chip sum-err">未匹配 <b id="sumUnknown">0</b></span>
+    <span class="sum-chip">最高相似度 <b id="sumBest">--</b></span>
+</div>
+
+<div class="result-grid" id="resultGrid"></div>
+
+<section class="card" id="emptyState">
+    <div class="card-head"><h2>对比结果</h2></div>
+    <p class="empty">还没有比对记录，先在上方选择一张图片再点击「开始对比」。</p>
+</section>
+
+<section class="card history-card">
+    <div class="card-head">
+        <h2>最近比对</h2>
+        <div style="display:flex;align-items:center;gap:12px">
+            <span class="count" id="historyCount">0 次</span>
+            <button class="link-btn" id="historyRefresh" type="button">刷新</button>
+        </div>
+    </div>
+    <ul class="history-list" id="historyList">
+        <li class="empty">加载中…</li>
+    </ul>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/compare.js') }}"></script>
+{% endblock %}

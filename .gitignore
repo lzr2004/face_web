@@ -1,0 +1,36 @@
+# ---------- Python 运行环境 ----------
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# ---------- IDE ----------
+.idea/
+.vscode/
+*.iml
+
+# ---------- 人脸样本与特征库（含真实人脸，不上传） ----------
+face_database/
+face_features.npz
+
+# ---------- 账号与运行期数据 ----------
+admins.json
+config.json
+*_log.json
+app_lbph_backup.py
+
+# ---------- 历史备份 ----------
+_backup_*/
+
+# ---------- 含第三方人物肖像的演示对照图 ----------
+明星样本对照_*.png
+人员库_50张验收.png
+
+# ---------- 系统与临时文件 ----------
+Thumbs.db
+.DS_Store
+desktop.ini
+*.tmp
+*.log
