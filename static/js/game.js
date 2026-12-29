@@ -154,8 +154,15 @@
                 return;
             }
 
+            // 后端返回 code=0 时没有 emotion 字段（如动作判定失败），这里兜底
+            if (!data.emotion) {
+                gameMsg.textContent = data.msg || "动作判定暂时失败，请正对镜头重试。";
+                return;
+            }
+
             const em = data.emotion;
-            curEmotion.textContent = ACT_META[em.label].cn + " " + ACT_META[em.label].emoji;
+            const meta = ACT_META[em.label] || ACT_META.neutral;
+            curEmotion.textContent = meta.cn + " " + meta.emoji;
             curConf.textContent = "强度 " + (em.score * 100).toFixed(0) + "%";
             drawEmotionBars(em.probs);
 

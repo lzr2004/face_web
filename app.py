@@ -2014,9 +2014,15 @@ def api_emotion():
         return jsonify({"code": 1, "detected": False, "msg": "未检测到人脸"})
 
     face = max(faces, key=lambda f: float(f[2]) * float(f[3]))
-    action = detect_action(frame, face)
+    try:
+        action = detect_action(frame, face)
+    except Exception as e:
+        print("动作判定异常：", e)
+        action = None
     if action is None:
-        return jsonify({"code": 0, "detected": True, "msg": "动作判定失败"})
+        # 判定失败时兜底返回中性，避免前端取不到 emotion 字段
+        action = {"label": "neutral", "cn": "中性", "score": 0.0,
+                  "probs": {k: 0.0 for k in ACTION_CN}}
     return jsonify({"code": 1, "detected": True, "emotion": action})
 
 
