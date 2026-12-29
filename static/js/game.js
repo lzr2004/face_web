@@ -1,23 +1,24 @@
 /* =========================================================
-   表情打地鼠小游戏
-   摄像头采集 -> 后端 /api/emotion 分类 -> 与地鼠目标表情比对命中
+   动作打地鼠小游戏
+   摄像头采集 -> 后端 /api/emotion 判定头部姿态 / 张嘴动作 -> 命中地鼠
+   动作：抬头 / 低头 / 头左偏 / 头右偏 / 摇头 / 张嘴
    ========================================================= */
 (function () {
-    const EMO_META = {
-        happy:    { cn: "开心", emoji: "😄" },
-        surprise: { cn: "惊讶", emoji: "😮" },
-        angry:    { cn: "生气", emoji: "😠" },
-        sad:      { cn: "悲伤", emoji: "😢" },
-        fear:     { cn: "害怕", emoji: "😨" },
-        disgust:  { cn: "厌恶", emoji: "🤢" },
-        neutral:  { cn: "平静", emoji: "😐" },
+    const ACT_META = {
+        up:       { cn: "抬头", emoji: "👆" },
+        down:     { cn: "低头", emoji: "👇" },
+        left:     { cn: "头左偏", emoji: "👈" },
+        right:    { cn: "头右偏", emoji: "👉" },
+        shake:    { cn: "摇头", emoji: "🤷" },
+        open:     { cn: "张嘴", emoji: "😮" },
+        neutral:  { cn: "中性", emoji: "😐" },
     };
-    const GAME_LABELS = ["happy", "surprise", "angry", "sad", "fear", "disgust"];
+    const GAME_LABELS = ["up", "down", "left", "right", "shake", "open"];
 
     const DURATION = 30;          // 每关秒数
-    const POLL_INTERVAL = 600;    // 表情推理轮询间隔（ms）
+    const POLL_INTERVAL = 600;     // 动作判定轮询间隔（ms）
     const MOLE_COUNT = 3;
-    const CONF_MIN = 0.25;        // 命中所需最低置信度
+    const CONF_MIN = 0.20;         // 命中所需最低强度
 
     const video = document.getElementById("gameVideo");
     const canvas = document.getElementById("gameCanvas");
@@ -44,8 +45,7 @@
     let running = false;
     let score = 0, hits = 0, attempts = 0;
     let endAt = 0;
-    let moles = [];               // [{label, cn, emoji, alive, hitAt}]
-    let lastEmotion = null;
+    let moles = [];
 
     // ---------- 工具 ----------
     function randLabel(exclude) {
@@ -56,8 +56,7 @@
     function setupMoles() {
         moles = [];
         for (let i = 0; i < MOLE_COUNT; i++) {
-            let label = randLabel(null);
-            moles.push({ label, alive: true, hitAt: 0 });
+            moles.push({ label: randLabel(null), alive: true });
         }
         renderMoles();
     }
@@ -66,7 +65,7 @@
         moles.forEach((m, i) => {
             const emoji = document.getElementById("moleEmoji" + i);
             const tag = document.getElementById("moleTag" + i);
-            const meta = EMO_META[m.label];
+            const meta = ACT_META[m.label];
             const el = document.querySelector(`.mole[data-slot="${i}"]`);
             emoji.textContent = m.alive ? meta.emoji : "🕳️";
             tag.textContent = m.alive ? meta.cn : "换一只";
@@ -74,15 +73,12 @@
             el.classList.toggle("is-hit", !m.alive);
         });
         const target = moles.find(m => m.alive);
-        gameTarget.textContent = target ? EMO_META[target.label].cn : "—";
+        gameTarget.textContent = target ? ACT_META[target.label].cn : "—";
     }
 
     function refreshMole(i) {
-        // 被打中的地鼠换一个新表情
-        let label = randLabel(moles[i].label);
-        moles[i].label = label;
+        moles[i].label = randLabel(moles[i].label);
         moles[i].alive = true;
-        moles[i].hitAt = Date.now();
         renderMoles();
     }
 
@@ -98,7 +94,7 @@
         emotionBars.innerHTML = order.map(k => {
             const v = (probs[k] * 100).toFixed(1);
             return `<div class="eb-row">
-                <span class="eb-name">${EMO_META[k].cn}</span>
+                <span class="eb-name">${ACT_META[k].cn}</span>
                 <div class="eb-track"><i style="width:${v}%"></i></div>
                 <span class="eb-val">${v}</span>
             </div>`;
@@ -138,7 +134,7 @@
         return new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
     }
 
-    async function checkEmotion() {
+    async function checkAction() {
         if (!running || !stream) return;
         const blob = await grabFrame();
         if (!blob) return;
@@ -159,9 +155,8 @@
             }
 
             const em = data.emotion;
-            lastEmotion = em;
-            curEmotion.textContent = EMO_META[em.label].cn + " " + EMO_META[em.label].emoji;
-            curConf.textContent = "置信度 " + (em.score * 100).toFixed(0) + "%";
+            curEmotion.textContent = ACT_META[em.label].cn + " " + ACT_META[em.label].emoji;
+            curConf.textContent = "强度 " + (em.score * 100).toFixed(0) + "%";
             drawEmotionBars(em.probs);
 
             if (running) judge(em);
@@ -171,22 +166,20 @@
     }
 
     function judge(em) {
-        // 找到与当前表情一致的存活地鼠
         const targetIdx = moles.findIndex(m => m.alive && m.label === em.label);
         if (targetIdx >= 0 && em.score >= CONF_MIN) {
             attempts++;
             hits++;
             score += 10;
             moles[targetIdx].alive = false;
-            gameMsg.textContent = `命中 ${EMO_META[em.label].cn}！+10 分`;
+            gameMsg.textContent = `命中「${ACT_META[em.label].cn}」！+10 分`;
             renderMoles();
             updateStats();
             setTimeout(() => refreshMole(targetIdx), 350);
         } else {
-            // 表情与目标不符，不计扣分
             const alive = moles.filter(m => m.alive);
-            if (alive.length && em.score >= CONF_MIN) {
-                gameMsg.textContent = `当前是「${EMO_META[em.label].cn}」，还没打中地鼠，试试目标表情。`;
+            if (alive.length && em.score >= CONF_MIN && em.label !== "neutral") {
+                gameMsg.textContent = `当前动作是「${ACT_META[em.label].cn}」，对照地鼠目标再做一次。`;
             }
         }
     }
@@ -204,11 +197,11 @@
         stopBtn.disabled = false;
         camState.textContent = "进行中";
         gamePhase.textContent = "进行中";
-        gameMsg.textContent = "游戏开始！做出地鼠头顶的表情来打中它。";
+        gameMsg.textContent = "游戏开始！做出地鼠头顶的动作来打中它。";
 
         clearInterval(timer);
-        timer = setInterval(checkEmotion, POLL_INTERVAL);
-        checkEmotion();
+        timer = setInterval(checkAction, POLL_INTERVAL);
+        checkAction();
     }
 
     function endGame(reason) {
@@ -224,7 +217,6 @@
 
         const acc = attempts ? Math.round(hits / attempts * 100) + "%" : "–";
         gameMsg.textContent = `本局结束：得分 ${score}，命中 ${hits} 次，准确率 ${acc}。${reason || ""}`;
-        // 地鼠复位
         moles.forEach(m => { m.alive = true; });
         renderMoles();
     }
@@ -239,9 +231,6 @@
     startBtn.addEventListener("click", startGame);
     stopBtn.addEventListener("click", () => endGame("手动结束。"));
 
-    // 全局时钟刷新
     setInterval(tickClock, 200);
-
-    // 离开页面释放摄像头
     window.addEventListener("beforeunload", closeCamera);
 })();

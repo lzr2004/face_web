@@ -15,8 +15,9 @@ __pycache__/
 face_database/
 face_features.npz
 
-# ---------- 表情模型原始下载包（fer_model.keras 为转换后可直接使用的模型） ----------
+# ---------- 本地不再使用的表情识别模型（动作小游戏改用关键点几何判定） ----------
 models/best_model.keras
+models/fer_model.keras
 
 # ---------- 账号与运行期数据 ----------
 admins.json

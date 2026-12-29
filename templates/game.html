@@ -3,8 +3,8 @@
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>表情打地鼠</h1>
-        <p class="page-desc">对着摄像头做出地鼠头顶的表情，识别一致即命中得分；每关 30 秒，表情越往后越难。</p>
+        <h1>动作打地鼠</h1>
+        <p class="page-desc">对着摄像头做出地鼠头顶的动作（抬头、低头、左右偏头、摇头、张嘴），动作一致即命中得分；每关 30 秒。</p>
     </div>
     <div class="page-actions">
         <span class="pill">目标：<b id="gameTarget">—</b></span>
@@ -25,7 +25,7 @@
         </div>
         <div class="emotion-panel">
             <div class="emotion-now">
-                <span>当前表情</span>
+                <span>当前动作</span>
                 <b id="curEmotion">—</b>
                 <i id="curConf"></i>
             </div>
@@ -69,7 +69,7 @@
                 <div class="stat"><div class="s-label">命中</div><div class="s-value" id="statHits">0<small>次</small></div></div>
                 <div class="stat"><div class="s-label">准确率</div><div class="s-value" id="statAcc">–</div></div>
             </div>
-            <p class="tip" id="gameMsg">做出对应表情即可打中地鼠，保持正对镜头、光线充足。</p>
+            <p class="tip" id="gameMsg">做出对应动作即可打中地鼠，保持正对镜头、光线充足。</p>
         </section>
     </aside>
 </div>

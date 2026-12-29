@@ -41,7 +41,6 @@ TEMPLATE_DIR = os.path.join(BASE_DIR, "templates")
 
 YUNET_PATH = os.path.join(MODEL_DIR, "yunet.onnx")
 SFACE_PATH = os.path.join(MODEL_DIR, "sface.onnx")
-FER_PATH = os.path.join(MODEL_DIR, "fer_model.keras")       # 表情识别模型（7 类）
 FEATURE_DB = os.path.join(BASE_DIR, "face_features.npz")   # 特征库
 
 CAMERA_ID = 0
@@ -521,70 +520,92 @@ def get_sface():
     return _sface
 
 
-# ===================== 表情识别模型 =====================
-# FER2013 7 类顺序：愤怒 / 厌恶 / 恐惧 / 开心 / 中性 / 悲伤 / 惊讶
-FER_LABELS = ["angry", "disgust", "fear", "happy", "sad", "surprise", "neutral"]
-FER_CN = {
-    "angry": "生气", "disgust": "厌恶", "fear": "害怕", "happy": "开心",
-    "sad": "悲伤", "surprise": "惊讶", "neutral": "平静",
+# ===================== 头部姿态 / 张嘴动作判定 =====================
+# 基于 YuNet 5 关键点（右眼/左眼/鼻尖/右嘴角/左嘴角）做几何估计：
+# 动作：抬头 / 低头 / 头左偏 / 头右偏 / 摇头 / 张嘴 / 闭嘴
+ACTION_CN = {
+    "up": "抬头", "down": "低头", "left": "头左偏", "right": "头右偏",
+    "shake": "摇头", "open": "张嘴", "close": "闭嘴", "neutral": "中性",
 }
-# 游戏中作为目标表情使用的类别（中性不作为目标）
-FER_GAME_LABELS = ["happy", "surprise", "angry", "sad", "fear", "disgust"]
-_fer_model = None
-_fer_lock = threading.Lock()
+# 游戏中作为目标使用的动作
+ACTION_GAME_LABELS = ["up", "down", "left", "right", "shake", "open"]
+
+# 归一化阈值（相对人脸宽/高）
+YAW_TH = 0.13          # 鼻尖水平偏移（偏头）
+YAW_SHAKE = 0.22       # 鼻尖水平偏移（摇头，幅度更大）
+PITCH_TH = 0.10        # 鼻尖垂直偏移（抬头/低头）
+OPEN_RATIO = 0.24      # 张嘴：上下唇间距 / 嘴宽（5 点用嘴角到嘴角近似）
 
 
-def get_fer_model():
-    """懒加载 TensorFlow 表情模型，失败则置 None 并在调用处兜底。"""
-    global _fer_model
-    if _fer_model is None:
-        if not os.path.exists(FER_PATH):
-            raise FileNotFoundError("缺少表情模型：%s" % FER_PATH)
-        os.environ.setdefault("KERAS_BACKEND", "tensorflow")
-        import tensorflow as tf
-        _fer_model = tf.keras.models.load_model(FER_PATH)
-    return _fer_model
+def _face_landmarks(face):
+    """YuNet 5 关键点：右眼、左眼、鼻尖、右嘴角、左嘴角。"""
+    pts = np.asarray(face, dtype=np.float32)
+    return pts[4:14].reshape(-1, 2)
 
 
-def classify_emotion(frame, face):
-    """对裁剪后的人脸做 48×48 灰度预处理并分类。
+def detect_action(frame, face):
+    """基于 5 点估计头部姿态与张嘴动作。
 
-    返回 {"label": 英文标签, "cn": 中文, "score": 置信度, "probs": {标签: 概率}}；
-    模型不可用或无人脸时返回 None。
+    返回 {"label", "cn", "score", "probs": {动作: 强度}, "detail": {...}}；
+    无人脸时返回 None。
     """
-    if frame is None:
+    if frame is None or face is None:
         return None
-    h_img, w_img = frame.shape[:2]
-    if face is not None:
-        x, y, w, h = [int(v) for v in face[:4]]
-        x0, y0 = max(0, x), max(0, y)
-        x1, y1 = min(w_img, x + w), min(h_img, y + h)
-        crop = frame[y0:y1, x0:x1]
+
+    kp = _face_landmarks(face)
+    x, y, w, h = [float(v) for v in face[:4]]
+    if w <= 0 or h <= 0:
+        return None
+
+    right_eye, left_eye, nose = kp[0], kp[1], kp[2]
+    mouth_r, mouth_l = kp[3], kp[4]
+    eye_mid = (right_eye + left_eye) / 2.0
+
+    dx = float(nose[0] - eye_mid[0]) / w      # 鼻尖相对双眼中线水平偏移
+    dy = float(nose[1] - eye_mid[1]) / h      # 鼻尖相对双眼中线垂直偏移
+
+    # 嘴部开合：5 点缺少上下唇，用左右嘴角到鼻尖的纵向落差近似；
+    # 张嘴时下巴下拉、嘴角纵向位置变化不明显，这里以嘴宽为基准给一个偏弱估计。
+    mouth_w = max(float(np.linalg.norm(mouth_l - mouth_r)), 1e-6)
+    mouth_open = abs(float(mouth_r[1] - mouth_l[1])) / mouth_w
+
+    scores = {
+        "left": 0.0, "right": 0.0, "up": 0.0, "down": 0.0,
+        "open": 0.0, "close": 0.0, "shake": 0.0, "neutral": 0.0,
+    }
+
+    # 水平偏头 / 摇头
+    if dx > YAW_TH:
+        scores["left"] = min(1.0, (dx - YAW_TH) / 0.15)
+    elif dx < -YAW_TH:
+        scores["right"] = min(1.0, (-dx - YAW_TH) / 0.15)
+
+    if abs(dx) > YAW_SHAKE:
+        scores["shake"] = min(1.0, (abs(dx) - YAW_SHAKE) / 0.12)
+        scores["left"] = scores["right"] = 0.0
+
+    # 抬头 / 低头
+    if dy < -PITCH_TH:
+        scores["up"] = min(1.0, (-dy - PITCH_TH) / 0.12)
+    elif dy > PITCH_TH:
+        scores["down"] = min(1.0, (dy - PITCH_TH) / 0.12)
+
+    # 张嘴 / 闭嘴（偏弱：5 点无唇点，仅作示意判定）
+    if mouth_open >= OPEN_RATIO:
+        scores["open"] = min(1.0, (mouth_open - OPEN_RATIO) / 0.12)
     else:
-        crop = frame
-    if crop.size == 0:
-        return None
+        scores["close"] = min(1.0, 1.0 - mouth_open / OPEN_RATIO)
 
-    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-    gray = cv2.resize(gray, (48, 48), interpolation=cv2.INTER_AREA)
-    x = gray.astype("float32") / 255.0
-    x = x.reshape(1, 48, 48, 1)
+    label = max(scores, key=lambda k: scores[k])
+    if scores[label] < 0.12:
+        label = "neutral"
 
-    try:
-        with _fer_lock:
-            probs = get_fer_model().predict(x, verbose=0)[0]
-    except Exception as e:
-        print("表情推理失败：", e)
-        return None
-
-    probs = np.asarray(probs, dtype=float)
-    idx = int(np.argmax(probs))
-    label = FER_LABELS[idx]
     return {
         "label": label,
-        "cn": FER_CN[label],
-        "score": round(float(probs[idx]), 4),
-        "probs": {FER_LABELS[i]: round(float(probs[i]), 4) for i in range(len(probs))},
+        "cn": ACTION_CN[label],
+        "score": round(float(scores[label]), 4),
+        "probs": {k: round(float(v), 4) for k, v in scores.items()},
+        "detail": {"dx": round(dx, 3), "dy": round(dy, 3), "open": round(mouth_open, 3)},
     }
 
 
@@ -1979,7 +2000,7 @@ def realtime_status():
 @app.route('/api/emotion', methods=['POST'])
 @login_required_api
 def api_emotion():
-    """上传一帧画面，返回当前人脸的表情分类结果。"""
+    """上传一帧画面，返回当前人脸的头部姿态 / 张嘴动作判定结果。"""
     file = request.files.get("file")
     if not file:
         return jsonify({"code": 0, "msg": "未上传画面"})
@@ -1993,10 +2014,10 @@ def api_emotion():
         return jsonify({"code": 1, "detected": False, "msg": "未检测到人脸"})
 
     face = max(faces, key=lambda f: float(f[2]) * float(f[3]))
-    emotion = classify_emotion(frame, face)
-    if emotion is None:
-        return jsonify({"code": 0, "detected": True, "msg": "表情模型暂不可用"})
-    return jsonify({"code": 1, "detected": True, "emotion": emotion})
+    action = detect_action(frame, face)
+    if action is None:
+        return jsonify({"code": 0, "detected": True, "msg": "动作判定失败"})
+    return jsonify({"code": 1, "detected": True, "emotion": action})
 
 
 # ===================== 控制台模式 =====================
