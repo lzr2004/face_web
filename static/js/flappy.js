@@ -17,14 +17,15 @@
     // 哪些动作被判定为“抬升小鸟”
     var RISE_LABELS = ["up", "open"];
 
-    var POLL_INTERVAL = 500;       // 动作判定轮询间隔（ms）
-    var GRAVITY = 0.42;           // 下落重力
-    var FLAP_RISE = -7.2;         // 一次有效动作带来的上升速度
-    var MAX_FALL = 9;             // 最大下落速度
-    var PIPE_SPEED = 2.1;         // 管道左移速度
-    var PIPE_GAP = 150;           // 管道上下缺口
+    var POLL_INTERVAL = 350;       // 动作判定轮询间隔（ms）
+    var GRAVITY = 0.28;           // 下落重力（调小，别一上来就猛坠）
+    var FLAP_RISE = -6.4;         // 一次有效动作带来的上升速度
+    var MAX_FALL = 6.5;          // 最大下落速度
+    var PIPE_SPEED = 1.9;         // 管道左移速度
+    var PIPE_GAP = 160;           // 管道上下缺口
     var PIPE_W = 66;
-    var PIPE_INTERVAL = 1700;     // 管道生成间隔（ms）
+    var PIPE_INTERVAL = 1900;     // 管道生成间隔（ms）
+    var RISE_HOLD_MS = 450;       // 抬升状态保持时长，避免动作识别抖动导致突然下坠
 
     var canvas = document.getElementById("flapCanvas");
     var ctx = canvas.getContext("2d");
@@ -54,8 +55,9 @@
     var stream = null;
     var pollTimer = null;
     var rafId = null;
-    var running = false;
+    var running = false;      // 游戏主循环是否在跑
     var over = false;
+    var ready = false;         // 准备阶段：小鸟悬停，等待玩家做出动作再正式开始
 
     var bird = { x: 92, y: H / 2, r: 17, vy: 0, rot: 0 };
     var pipes = [];
@@ -65,6 +67,7 @@
     var lastAction = "neutral";
     var lastStrength = 0;
     var actionRise = false;
+    var riseUntil = 0;         // 抬升状态保持到该时间戳
 
     statBest.textContent = best;
 
@@ -89,12 +92,22 @@
         if (!ACT_META[em.label]) em.label = "neutral";
         lastAction = em.label;
         lastStrength = Number(em.score) || 0;
-        actionRise = RISE_LABELS.indexOf(em.label) >= 0 && lastStrength >= 0.20;
+        var hit = RISE_LABELS.indexOf(em.label) >= 0 && lastStrength >= 0.20;
+        if (hit) {
+            // 动作有效：保持抬升一小段时间，抵消识别间隔带来的抖动
+            actionRise = true;
+            riseUntil = Date.now() + RISE_HOLD_MS;
+        } else if (Date.now() > riseUntil) {
+            actionRise = false;
+        }
 
         var meta = ACT_META[em.label];
         emName.textContent = meta.cn + " " + meta.emoji;
         emConf.textContent = "强度 " + Math.round(lastStrength * 100) + "%";
         drawBars(em.probs);
+
+        // 准备阶段：一旦检测到有效抬升动作，正式开始飞行
+        if (ready && actionRise) beginPlay();
     }
 
     // ---------- 摄像头 ----------
@@ -146,7 +159,7 @@
         }).then(function (data) {
             if (!running) return;
             if (!data || !data.detected) {
-                actionRise = false;
+                if (Date.now() > riseUntil) actionRise = false;
                 emName.textContent = "未检测到人脸";
                 emConf.textContent = "";
                 emBars.innerHTML = "";
@@ -167,6 +180,7 @@
         lastPipeAt = 0;
         over = false;
         actionRise = false;
+        riseUntil = 0;
         updateScore();
     }
 
@@ -178,6 +192,14 @@
 
     function update(dt, now) {
         if (over) return;
+
+        // 准备阶段：小鸟在画面中部悬停，不生成管道、不判碰撞
+        if (ready) {
+            bird.vy = 0;
+            bird.y = H / 2 + Math.sin(now / 300) * 8;
+            bird.rot = 0;
+            return;
+        }
 
         // 受力：有效动作抬升，否则下落
         if (actionRise) {
@@ -286,6 +308,8 @@
         ctx.font = "bold 26px " + getComputedStyle(document.body).fontFamily;
         ctx.textAlign = "center";
         ctx.fillText(score, W / 2, 44);
+
+        drawReadyHint();
     }
 
     function drawPipe(x, y, w, h, isTop) {
@@ -322,17 +346,27 @@
         }
     }
 
+    // 准备阶段结束，正式进入飞行
+    function beginPlay() {
+        ready = false;
+        lastPipeAt = Date.now();
+        stateBadge.textContent = "进行中";
+        overlay.style.display = "none";
+        msg.textContent = "飞起来了！张嘴 / 抬头让小鸟往上飞。";
+    }
+
     function startGame() {
         openCamera().then(function () {
             resetGame();
             running = true;
             over = false;
+            ready = true;           // 先悬停等待动作，而不是立刻坠落
             overlay.style.display = "none";
             empty.style.display = "none";
             startBtn.disabled = true;
             stopBtn.disabled = false;
-            stateBadge.textContent = "进行中";
-            msg.textContent = "游戏开始！张嘴 / 抬头让小鸟往上飞。";
+            stateBadge.textContent = "准备中";
+            msg.textContent = "正对镜头，张嘴或抬头，小鸟就会起飞。";
             clearInterval(pollTimer);
             pollTimer = setInterval(pollAction, POLL_INTERVAL);
             pollAction();
@@ -343,6 +377,7 @@
 
     function endGame(reason) {
         over = true;
+        ready = false;
         running = false;
         clearInterval(pollTimer);
         cancelAnimationFrame(rafId);
@@ -359,6 +394,7 @@
     function stopGame() {
         if (!running) return;
         running = false;
+        ready = false;
         clearInterval(pollTimer);
         cancelAnimationFrame(rafId);
         closeCamera();
@@ -375,6 +411,20 @@
     overlayBtn.addEventListener("click", startGame);
     stopBtn.addEventListener("click", stopGame);
     window.addEventListener("beforeunload", closeCamera);
+
+    // 准备阶段遮罩提示
+    function drawReadyHint() {
+        if (!ready || over) return;
+        ctx.fillStyle = "rgba(6, 11, 20, .5)";
+        ctx.fillRect(0, H / 2 - 46, W, 92);
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 20px " + getComputedStyle(document.body).fontFamily;
+        ctx.textAlign = "center";
+        ctx.fillText("张嘴 / 抬头 起飞", W / 2, H / 2 - 6);
+        ctx.font = "13px " + getComputedStyle(document.body).fontFamily;
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillText("正对镜头，做出动作后开始", W / 2, H / 2 + 24);
+    }
 
     // 初始画面
     draw();
