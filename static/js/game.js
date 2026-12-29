@@ -89,14 +89,15 @@
     }
 
     function drawEmotionBars(probs) {
-        if (!probs) { emotionBars.innerHTML = ""; return; }
-        const order = Object.keys(probs).sort((a, b) => probs[b] - probs[a]);
+        if (!probs || typeof probs !== "object") { emotionBars.innerHTML = ""; return; }
+        const order = Object.keys(probs).filter(k => ACT_META[k]);
+        order.sort((a, b) => probs[b] - probs[a]);
         emotionBars.innerHTML = order.map(k => {
-            const v = (probs[k] * 100).toFixed(1);
+            const v = (Number(probs[k]) || 0) * 100;
             return `<div class="eb-row">
                 <span class="eb-name">${ACT_META[k].cn}</span>
-                <div class="eb-track"><i style="width:${v}%"></i></div>
-                <span class="eb-val">${v}</span>
+                <div class="eb-track"><i style="width:${v.toFixed(1)}%"></i></div>
+                <span class="eb-val">${v.toFixed(1)}</span>
             </div>`;
         }).join("");
     }
@@ -142,39 +143,38 @@
         const fd = new FormData();
         fd.append("file", blob, "frame.jpg");
 
+        let data;
         try {
             const res = await fetch("/api/emotion", { method: "POST", body: fd });
-            const data = await res.json();
+            data = await res.json();
             if (data.code === 401) { location.href = "/login"; return; }
-
-            if (!data.detected) {
-                curEmotion.textContent = "未检测到人脸";
-                curConf.textContent = "";
-                gameMsg.textContent = "请正对镜头，确保面部清晰可见。";
-                return;
-            }
-
-            // 后端返回 code=0 时没有 emotion 字段（如动作判定失败），这里兜底
-            if (!data.emotion) {
-                gameMsg.textContent = data.msg || "动作判定暂时失败，请正对镜头重试。";
-                return;
-            }
-
-            const em = data.emotion;
-            const meta = ACT_META[em.label] || ACT_META.neutral;
-            curEmotion.textContent = meta.cn + " " + meta.emoji;
-            curConf.textContent = "强度 " + (em.score * 100).toFixed(0) + "%";
-            drawEmotionBars(em.probs);
-
-            if (running) judge(em);
         } catch (e) {
             gameMsg.textContent = "识别请求失败：" + e.message;
+            return;
         }
+
+        if (!data || !data.detected) {
+            curEmotion.textContent = "未检测到人脸";
+            curConf.textContent = "";
+            gameMsg.textContent = (data && data.msg) || "请正对镜头，确保面部清晰可见。";
+            return;
+        }
+
+        // 后端兜底：判定失败也会返回 emotion，这里再做一层防御
+        const em = data.emotion || { label: "neutral", cn: "中性", score: 0, probs: {} };
+        if (!ACT_META[em.label]) em.label = "neutral";
+        const meta = ACT_META[em.label];
+        curEmotion.textContent = meta.cn + " " + meta.emoji;
+        curConf.textContent = "强度 " + Math.round((em.score || 0) * 100) + "%";
+        drawEmotionBars(em.probs);
+
+        if (running) judge(em);
     }
 
     function judge(em) {
+        const strength = Number(em.score) || 0;
         const targetIdx = moles.findIndex(m => m.alive && m.label === em.label);
-        if (targetIdx >= 0 && em.score >= CONF_MIN) {
+        if (targetIdx >= 0 && strength >= CONF_MIN) {
             attempts++;
             hits++;
             score += 10;
@@ -185,7 +185,7 @@
             setTimeout(() => refreshMole(targetIdx), 350);
         } else {
             const alive = moles.filter(m => m.alive);
-            if (alive.length && em.score >= CONF_MIN && em.label !== "neutral") {
+            if (alive.length && strength >= CONF_MIN && em.label !== "neutral") {
                 gameMsg.textContent = `当前动作是「${ACT_META[em.label].cn}」，对照地鼠目标再做一次。`;
             }
         }

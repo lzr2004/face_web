@@ -531,10 +531,13 @@ ACTION_CN = {
 ACTION_GAME_LABELS = ["up", "down", "left", "right", "shake", "open"]
 
 # 归一化阈值（相对人脸宽/高）
-YAW_TH = 0.13          # 鼻尖水平偏移（偏头）
-YAW_SHAKE = 0.22       # 鼻尖水平偏移（摇头，幅度更大）
-PITCH_TH = 0.10        # 鼻尖垂直偏移（抬头/低头）
-OPEN_RATIO = 0.24      # 张嘴：上下唇间距 / 嘴宽（5 点用嘴角到嘴角近似）
+# 说明：YuNet 检测框高度含下巴，眼-鼻天然落在框内约 0.20~0.21 处，
+# 因此垂直方向以“眼-鼻中点”为基准做相对偏移，避免正面脸被误判成低头。
+YAW_TH = 0.10          # 鼻尖水平偏移（偏头）
+YAW_SHAKE = 0.20       # 鼻尖水平偏移（摇头，幅度更大）
+PITCH_TH = 0.13        # 相对眼-鼻中点的垂直偏移（抬头/低头）
+PITCH_BIAS = 0.205     # 正面正视时眼-鼻中点的基准纵向占比
+OPEN_RATIO = 0.22      # 张嘴：上下唇间距 / 嘴宽（5 点用嘴角到嘴角近似）
 
 
 def _face_landmarks(face):
@@ -562,7 +565,8 @@ def detect_action(frame, face):
     eye_mid = (right_eye + left_eye) / 2.0
 
     dx = float(nose[0] - eye_mid[0]) / w      # 鼻尖相对双眼中线水平偏移
-    dy = float(nose[1] - eye_mid[1]) / h      # 鼻尖相对双眼中线垂直偏移
+    # 垂直方向：扣除正面正视时的基准眼-鼻间距，剩下的才是抬头/低头动作
+    dy = float(nose[1] - eye_mid[1]) / h - PITCH_BIAS
 
     # 嘴部开合：5 点缺少上下唇，用左右嘴角到鼻尖的纵向落差近似；
     # 张嘴时下巴下拉、嘴角纵向位置变化不明显，这里以嘴宽为基准给一个偏弱估计。
@@ -595,6 +599,9 @@ def detect_action(frame, face):
         scores["open"] = min(1.0, (mouth_open - OPEN_RATIO) / 0.12)
     else:
         scores["close"] = min(1.0, 1.0 - mouth_open / OPEN_RATIO)
+
+    # 闭嘴不参与游戏判定，避免正面闭嘴被当成“动作”抢标签
+    scores["close"] = 0.0
 
     label = max(scores, key=lambda k: scores[k])
     if scores[label] < 0.12:
@@ -1080,7 +1087,7 @@ def admins_page():
 @app.route('/game')
 @login_required_page
 def game_page():
-    return render_template("game.html", **page_context("game", "表情小游戏"))
+    return render_template("game.html", **page_context("game", "动作打地鼠"))
 
 
 @app.route('/db_image/<name>/<filename>')
