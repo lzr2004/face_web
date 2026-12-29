@@ -520,102 +520,6 @@ def get_sface():
     return _sface
 
 
-# ===================== 头部姿态 / 张嘴动作判定 =====================
-# 基于 YuNet 5 关键点（右眼/左眼/鼻尖/右嘴角/左嘴角）做几何估计：
-# 动作：抬头 / 低头 / 头左偏 / 头右偏 / 摇头 / 张嘴 / 闭嘴
-ACTION_CN = {
-    "up": "抬头", "down": "低头", "left": "头左偏", "right": "头右偏",
-    "shake": "摇头", "open": "张嘴", "close": "闭嘴", "neutral": "中性",
-}
-# 游戏中作为目标使用的动作
-ACTION_GAME_LABELS = ["up", "down", "left", "right", "shake", "open"]
-
-# 归一化阈值（相对人脸宽/高）
-# 说明：YuNet 检测框高度含下巴，眼-鼻天然落在框内约 0.20~0.21 处，
-# 因此垂直方向以“眼-鼻中点”为基准做相对偏移，避免正面脸被误判成低头。
-YAW_TH = 0.10          # 鼻尖水平偏移（偏头）
-YAW_SHAKE = 0.20       # 鼻尖水平偏移（摇头，幅度更大）
-PITCH_TH = 0.13        # 相对眼-鼻中点的垂直偏移（抬头/低头）
-PITCH_BIAS = 0.205     # 正面正视时眼-鼻中点的基准纵向占比
-OPEN_RATIO = 0.22      # 张嘴：上下唇间距 / 嘴宽（5 点用嘴角到嘴角近似）
-
-
-def _face_landmarks(face):
-    """YuNet 5 关键点：右眼、左眼、鼻尖、右嘴角、左嘴角。"""
-    pts = np.asarray(face, dtype=np.float32)
-    return pts[4:14].reshape(-1, 2)
-
-
-def detect_action(frame, face):
-    """基于 5 点估计头部姿态与张嘴动作。
-
-    返回 {"label", "cn", "score", "probs": {动作: 强度}, "detail": {...}}；
-    无人脸时返回 None。
-    """
-    if frame is None or face is None:
-        return None
-
-    kp = _face_landmarks(face)
-    x, y, w, h = [float(v) for v in face[:4]]
-    if w <= 0 or h <= 0:
-        return None
-
-    right_eye, left_eye, nose = kp[0], kp[1], kp[2]
-    mouth_r, mouth_l = kp[3], kp[4]
-    eye_mid = (right_eye + left_eye) / 2.0
-
-    dx = float(nose[0] - eye_mid[0]) / w      # 鼻尖相对双眼中线水平偏移
-    # 垂直方向：扣除正面正视时的基准眼-鼻间距，剩下的才是抬头/低头动作
-    dy = float(nose[1] - eye_mid[1]) / h - PITCH_BIAS
-
-    # 嘴部开合：5 点缺少上下唇，用左右嘴角到鼻尖的纵向落差近似；
-    # 张嘴时下巴下拉、嘴角纵向位置变化不明显，这里以嘴宽为基准给一个偏弱估计。
-    mouth_w = max(float(np.linalg.norm(mouth_l - mouth_r)), 1e-6)
-    mouth_open = abs(float(mouth_r[1] - mouth_l[1])) / mouth_w
-
-    scores = {
-        "left": 0.0, "right": 0.0, "up": 0.0, "down": 0.0,
-        "open": 0.0, "close": 0.0, "shake": 0.0, "neutral": 0.0,
-    }
-
-    # 水平偏头 / 摇头
-    if dx > YAW_TH:
-        scores["left"] = min(1.0, (dx - YAW_TH) / 0.15)
-    elif dx < -YAW_TH:
-        scores["right"] = min(1.0, (-dx - YAW_TH) / 0.15)
-
-    if abs(dx) > YAW_SHAKE:
-        scores["shake"] = min(1.0, (abs(dx) - YAW_SHAKE) / 0.12)
-        scores["left"] = scores["right"] = 0.0
-
-    # 抬头 / 低头
-    if dy < -PITCH_TH:
-        scores["up"] = min(1.0, (-dy - PITCH_TH) / 0.12)
-    elif dy > PITCH_TH:
-        scores["down"] = min(1.0, (dy - PITCH_TH) / 0.12)
-
-    # 张嘴 / 闭嘴（偏弱：5 点无唇点，仅作示意判定）
-    if mouth_open >= OPEN_RATIO:
-        scores["open"] = min(1.0, (mouth_open - OPEN_RATIO) / 0.12)
-    else:
-        scores["close"] = min(1.0, 1.0 - mouth_open / OPEN_RATIO)
-
-    # 闭嘴不参与游戏判定，避免正面闭嘴被当成“动作”抢标签
-    scores["close"] = 0.0
-
-    label = max(scores, key=lambda k: scores[k])
-    if scores[label] < 0.12:
-        label = "neutral"
-
-    return {
-        "label": label,
-        "cn": ACTION_CN[label],
-        "score": round(float(scores[label]), 4),
-        "probs": {k: round(float(v), 4) for k, v in scores.items()},
-        "detail": {"dx": round(dx, 3), "dy": round(dy, 3), "open": round(mouth_open, 3)},
-    }
-
-
 def detect_faces(frame):
     """返回人脸数组列表，每个元素 shape=(15,)。"""
     h, w = frame.shape[:2]
@@ -1084,16 +988,6 @@ def admins_page():
     return render_template("admins.html", **ctx)
 
 
-@app.route('/game')
-@login_required_page
-def game_page():
-    return render_template("game.html", **page_context("game", "动作打地鼠"))
-
-
-@app.route('/flappy')
-@login_required_page
-def flappy_page():
-    return render_template("flappy.html", **page_context("flappy", "表情小鸟"))
 
 
 @app.route('/db_image/<name>/<filename>')
@@ -2008,35 +1902,6 @@ def realtime_status():
     with _rt_lock:
         return jsonify({"running": _rt_running, "faces": _rt_results})
 
-
-# ===================== 表情小游戏 =====================
-@app.route('/api/emotion', methods=['POST'])
-@login_required_api
-def api_emotion():
-    """上传一帧画面，返回当前人脸的头部姿态 / 张嘴动作判定结果。"""
-    file = request.files.get("file")
-    if not file:
-        return jsonify({"code": 0, "msg": "未上传画面"})
-    arr = np.frombuffer(file.read(), dtype=np.uint8)
-    frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if frame is None:
-        return jsonify({"code": 0, "msg": "画面解码失败"})
-
-    faces = detect_faces(frame)
-    if not faces:
-        return jsonify({"code": 1, "detected": False, "msg": "未检测到人脸"})
-
-    face = max(faces, key=lambda f: float(f[2]) * float(f[3]))
-    try:
-        action = detect_action(frame, face)
-    except Exception as e:
-        print("动作判定异常：", e)
-        action = None
-    if action is None:
-        # 判定失败时兜底返回中性，避免前端取不到 emotion 字段
-        action = {"label": "neutral", "cn": "中性", "score": 0.0,
-                  "probs": {k: 0.0 for k in ACTION_CN}}
-    return jsonify({"code": 1, "detected": True, "emotion": action})
 
 
 # ===================== 控制台模式 =====================
