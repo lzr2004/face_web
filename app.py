@@ -41,6 +41,7 @@ TEMPLATE_DIR = os.path.join(BASE_DIR, "templates")
 
 YUNET_PATH = os.path.join(MODEL_DIR, "yunet.onnx")
 SFACE_PATH = os.path.join(MODEL_DIR, "sface.onnx")
+FER_PATH = os.path.join(MODEL_DIR, "fer_model.keras")       # 表情识别模型（7 类）
 FEATURE_DB = os.path.join(BASE_DIR, "face_features.npz")   # 特征库
 
 CAMERA_ID = 0
@@ -520,6 +521,73 @@ def get_sface():
     return _sface
 
 
+# ===================== 表情识别模型 =====================
+# FER2013 7 类顺序：愤怒 / 厌恶 / 恐惧 / 开心 / 中性 / 悲伤 / 惊讶
+FER_LABELS = ["angry", "disgust", "fear", "happy", "sad", "surprise", "neutral"]
+FER_CN = {
+    "angry": "生气", "disgust": "厌恶", "fear": "害怕", "happy": "开心",
+    "sad": "悲伤", "surprise": "惊讶", "neutral": "平静",
+}
+# 游戏中作为目标表情使用的类别（中性不作为目标）
+FER_GAME_LABELS = ["happy", "surprise", "angry", "sad", "fear", "disgust"]
+_fer_model = None
+_fer_lock = threading.Lock()
+
+
+def get_fer_model():
+    """懒加载 TensorFlow 表情模型，失败则置 None 并在调用处兜底。"""
+    global _fer_model
+    if _fer_model is None:
+        if not os.path.exists(FER_PATH):
+            raise FileNotFoundError("缺少表情模型：%s" % FER_PATH)
+        os.environ.setdefault("KERAS_BACKEND", "tensorflow")
+        import tensorflow as tf
+        _fer_model = tf.keras.models.load_model(FER_PATH)
+    return _fer_model
+
+
+def classify_emotion(frame, face):
+    """对裁剪后的人脸做 48×48 灰度预处理并分类。
+
+    返回 {"label": 英文标签, "cn": 中文, "score": 置信度, "probs": {标签: 概率}}；
+    模型不可用或无人脸时返回 None。
+    """
+    if frame is None:
+        return None
+    h_img, w_img = frame.shape[:2]
+    if face is not None:
+        x, y, w, h = [int(v) for v in face[:4]]
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(w_img, x + w), min(h_img, y + h)
+        crop = frame[y0:y1, x0:x1]
+    else:
+        crop = frame
+    if crop.size == 0:
+        return None
+
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    gray = cv2.resize(gray, (48, 48), interpolation=cv2.INTER_AREA)
+    x = gray.astype("float32") / 255.0
+    x = x.reshape(1, 48, 48, 1)
+
+    try:
+        with _fer_lock:
+            probs = get_fer_model().predict(x, verbose=0)[0]
+    except Exception as e:
+        print("表情推理失败：", e)
+        return None
+
+    probs = np.asarray(probs, dtype=float)
+    idx = int(np.argmax(probs))
+    label = FER_LABELS[idx]
+    return {
+        "label": label,
+        "cn": FER_CN[label],
+        "score": round(float(probs[idx]), 4),
+        "probs": {FER_LABELS[i]: round(float(probs[i]), 4) for i in range(len(probs))},
+    }
+
+
 def detect_faces(frame):
     """返回人脸数组列表，每个元素 shape=(15,)。"""
     h, w = frame.shape[:2]
@@ -986,6 +1054,12 @@ def admins_page():
     ctx = page_context("admins", "账号管理")
     ctx["admins"] = public_admins()
     return render_template("admins.html", **ctx)
+
+
+@app.route('/game')
+@login_required_page
+def game_page():
+    return render_template("game.html", **page_context("game", "表情小游戏"))
 
 
 @app.route('/db_image/<name>/<filename>')
@@ -1899,6 +1973,30 @@ def video_feed():
 def realtime_status():
     with _rt_lock:
         return jsonify({"running": _rt_running, "faces": _rt_results})
+
+
+# ===================== 表情小游戏 =====================
+@app.route('/api/emotion', methods=['POST'])
+@login_required_api
+def api_emotion():
+    """上传一帧画面，返回当前人脸的表情分类结果。"""
+    file = request.files.get("file")
+    if not file:
+        return jsonify({"code": 0, "msg": "未上传画面"})
+    arr = np.frombuffer(file.read(), dtype=np.uint8)
+    frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if frame is None:
+        return jsonify({"code": 0, "msg": "画面解码失败"})
+
+    faces = detect_faces(frame)
+    if not faces:
+        return jsonify({"code": 1, "detected": False, "msg": "未检测到人脸"})
+
+    face = max(faces, key=lambda f: float(f[2]) * float(f[3]))
+    emotion = classify_emotion(frame, face)
+    if emotion is None:
+        return jsonify({"code": 0, "detected": True, "msg": "表情模型暂不可用"})
+    return jsonify({"code": 1, "detected": True, "emotion": emotion})
 
 
 # ===================== 控制台模式 =====================

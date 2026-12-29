@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>表情打地鼠</h1>
+        <p class="page-desc">对着摄像头做出地鼠头顶的表情，识别一致即命中得分；每关 30 秒，表情越往后越难。</p>
+    </div>
+    <div class="page-actions">
+        <span class="pill">目标：<b id="gameTarget">—</b></span>
+        <button class="btn btn-primary" id="gameStartBtn" type="button">开始游戏</button>
+        <button class="btn btn-ghost" id="gameStopBtn" type="button" disabled>结束</button>
+    </div>
+</div>
+
+<div class="grid-game">
+    <!-- 左侧：摄像头画面 -->
+    <section class="card">
+        <div class="card-head"><h2>实时画面</h2><span class="badge" id="camState">未开始</span></div>
+        <div class="game-stage">
+            <video id="gameVideo" autoplay playsinline muted></video>
+            <canvas id="gameCanvas" style="display:none"></canvas>
+            <div class="stage-empty" id="gameEmpty">摄像头未启动，点击「开始游戏」</div>
+            <div class="stage-ts" id="gameClock">00:00</div>
+        </div>
+        <div class="emotion-panel">
+            <div class="emotion-now">
+                <span>当前表情</span>
+                <b id="curEmotion">—</b>
+                <i id="curConf"></i>
+            </div>
+            <div class="emotion-bars" id="emotionBars"></div>
+        </div>
+    </section>
+
+    <!-- 右侧：地鼠区与成绩 -->
+    <aside class="col-right">
+        <section class="card">
+            <div class="card-head"><h2>地鼠</h2><span class="badge badge-live" id="gamePhase">待开始</span></div>
+            <div class="mole-grid" id="moleGrid">
+                <div class="mole" data-slot="0">
+                    <div class="mole-hole"></div>
+                    <div class="mole-body">
+                        <span class="mole-emoji" id="moleEmoji0">🐹</span>
+                        <span class="mole-tag" id="moleTag0">—</span>
+                    </div>
+                </div>
+                <div class="mole" data-slot="1">
+                    <div class="mole-hole"></div>
+                    <div class="mole-body">
+                        <span class="mole-emoji" id="moleEmoji1">🐹</span>
+                        <span class="mole-tag" id="moleTag1">—</span>
+                    </div>
+                </div>
+                <div class="mole" data-slot="2">
+                    <div class="mole-hole"></div>
+                    <div class="mole-body">
+                        <span class="mole-emoji" id="moleEmoji2">🐹</span>
+                        <span class="mole-tag" id="moleTag2">—</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-head"><h2>本局成绩</h2></div>
+            <div class="stat-row" style="margin-top:0">
+                <div class="stat"><div class="s-label">得分</div><div class="s-value" id="statScore">0</div></div>
+                <div class="stat"><div class="s-label">命中</div><div class="s-value" id="statHits">0<small>次</small></div></div>
+                <div class="stat"><div class="s-label">准确率</div><div class="s-value" id="statAcc">–</div></div>
+            </div>
+            <p class="tip" id="gameMsg">做出对应表情即可打中地鼠，保持正对镜头、光线充足。</p>
+        </section>
+    </aside>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/game.js') }}"></script>
+{% endblock %}
