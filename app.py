@@ -1090,6 +1090,12 @@ def game_page():
     return render_template("game.html", **page_context("game", "动作打地鼠"))
 
 
+@app.route('/flappy')
+@login_required_page
+def flappy_page():
+    return render_template("flappy.html", **page_context("flappy", "表情小鸟"))
+
+
 @app.route('/db_image/<name>/<filename>')
 @login_required_page
 def db_image(name, filename):

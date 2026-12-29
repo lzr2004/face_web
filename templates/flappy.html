@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>表情小鸟</h1>
+        <p class="page-desc">张嘴或抬头让小鸟向上飞，闭嘴/不动作时自然下落；穿过绿色管道得分，撞到管道或地面即结束。</p>
+    </div>
+    <div class="page-actions">
+        <span class="pill">得分：<b id="flapScore">0</b></span>
+        <button class="btn btn-primary" id="flapStartBtn" type="button">开始游戏</button>
+        <button class="btn btn-ghost" id="flapStopBtn" type="button" disabled>结束</button>
+    </div>
+</div>
+
+<div class="grid-game">
+    <!-- 左侧：游戏画布 -->
+    <section class="card">
+        <div class="card-head"><h2>飞行画面</h2><span class="badge" id="flapState">待开始</span></div>
+        <div class="flappy-stage">
+            <canvas id="flapCanvas" width="420" height="560"></canvas>
+            <div class="stage-empty" id="flapEmpty">摄像头未启动，点击「开始游戏」</div>
+            <div class="flap-overlay" id="flapOverlay">
+                <div class="flap-overlay-box">
+                    <b id="flapOverlayTitle">表情小鸟</b>
+                    <p id="flapOverlayText">张嘴 / 抬头 = 上飞，保持正对镜头</p>
+                    <button class="btn btn-primary" id="flapOverlayBtn" type="button">开始</button>
+                </div>
+            </div>
+        </div>
+        <div class="emotion-panel">
+            <div class="emotion-now">
+                <span>当前动作</span>
+                <b id="flapEmotion">—</b>
+                <i id="flapConf">强度 0%</i>
+            </div>
+            <div class="emotion-bars" id="flapBars"></div>
+        </div>
+    </section>
+
+    <!-- 右侧：摄像头预览与成绩 -->
+    <aside class="col-right">
+        <section class="card">
+            <div class="card-head"><h2>摄像头预览</h2><span class="badge badge-live" id="flapCamState">未开启</span></div>
+            <div class="game-stage" style="aspect-ratio: 4/3;">
+                <video id="flapVideo" autoplay playsinline muted></video>
+                <div class="stage-empty" id="flapVideoEmpty">摄像头未开启</div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-head"><h2>本局成绩</h2></div>
+            <div class="stat-row" style="margin-top:0">
+                <div class="stat"><div class="s-label">得分</div><div class="s-value" id="flapStatScore">0</div></div>
+                <div class="stat"><div class="s-label">最佳</div><div class="s-value" id="flapStatBest">0</div></div>
+            </div>
+            <p class="tip" id="flapMsg">做出「张嘴」或「抬头」动作控制小鸟上升；其余时间小鸟会自然下落。</p>
+        </section>
+    </aside>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/flappy.js') }}?v=20261229a"></script>
+{% endblock %}
