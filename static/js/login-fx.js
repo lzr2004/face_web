@@ -169,7 +169,6 @@
     var typeBox = document.getElementById('fxType');
     if (typeBox) {
         var lines = [
-            'YuNet 人脸检测 · 抗光照、抗角度',
             'SFace 128 维特征 · 余弦相似度比对',
             '低于阈值判为「未知」· 不硬凑姓名',
             '全部推理在本地完成 · 数据不出内网'
