@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>动漫头像</h1>
+        <p class="page-desc">上传真人照片，由在线人像重绘模型转换成动漫头像，原图与动漫图保存在同一文件夹</p>
+    </div>
+    <div class="page-actions">
+        <span class="pill" id="animeReadyPill">{{ '接口已配置' if anime_ready else '未配置腾讯云密钥' }}</span>
+    </div>
+</div>
+
+<section class="card upload-bar">
+    <label class="dropzone dz-inline" id="dropzone" for="fileInput">
+        <svg class="dz-icon" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M12 16V5m0 0L8 9m4-4 4 4"/>
+            <path d="M4 15v2.5A2.5 2.5 0 0 0 6.5 20h11A2.5 2.5 0 0 0 20 17.5V15"/>
+        </svg>
+        <div class="dz-text">
+            <strong>点击或拖拽上传真人照片</strong>
+            <span>支持 JPG / PNG，正脸清晰、人脸占比大效果更好</span>
+        </div>
+    </label>
+    <input type="file" id="fileInput" accept="image/*" hidden>
+    <div class="upload-thumb" id="queryThumb">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <rect x="3.5" y="5" width="17" height="14" rx="2.5"/>
+            <circle cx="9" cy="10.5" r="1.6"/>
+            <path d="m5 17 4.5-4.5 3 3L16 12l3.5 5"/>
+        </svg>
+    </div>
+    <div class="anime-controls">
+        <label class="style-select" for="styleSelect">动漫风格</label>
+        <select id="styleSelect">
+            {% for s in anime_styles %}
+            <option value="{{ s.value }}">{{ s.label }}</option>
+            {% endfor %}
+        </select>
+        <button class="btn btn-primary" id="convertBtn" type="button">生成动漫头像</button>
+    </div>
+</section>
+
+<section class="card" id="resultCard" hidden>
+    <div class="card-head">
+        <h2>转换结果</h2>
+        <span class="badge" id="resultBadge">已保存</span>
+    </div>
+    <div class="pair anime-pair">
+        <div class="face-box">
+            <div class="fb-label">原图</div>
+            <img id="origImg" alt="原图">
+        </div>
+        <div class="face-box">
+            <div class="fb-label">动漫头像</div>
+            <img id="animeImg" alt="动漫头像">
+        </div>
+    </div>
+    <div class="anime-actions">
+        <button class="btn btn-ghost btn-sm" id="downloadAnime" type="button">下载动漫图</button>
+        <button class="btn btn-ghost btn-sm" id="downloadOrig" type="button">下载原图</button>
+    </div>
+</section>
+
+<section class="card history-card">
+    <div class="card-head">
+        <h2>最近转换</h2>
+        <div style="display:flex;align-items:center;gap:12px">
+            <span class="count" id="historyCount">0 次</span>
+            <button class="link-btn" id="historyRefresh" type="button">刷新</button>
+        </div>
+    </div>
+    <ul class="history-list" id="historyList">
+        <li class="empty">加载中…</li>
+    </ul>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/anime.js') }}?v=20261230a"></script>
+{% endblock %}

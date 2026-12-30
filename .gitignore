@@ -14,6 +14,7 @@ __pycache__/
 # ---------- 人脸样本与特征库（含真实人脸，不上传） ----------
 face_database/
 face_features.npz
+avatars/
 
 # ---------- 本地不再使用的表情识别模型（动作小游戏改用关键点几何判定） ----------
 models/best_model.keras
@@ -38,3 +39,5 @@ Thumbs.db
 desktop.ini
 *.tmp
 *.log
+server.err
+server.log

@@ -79,6 +79,32 @@ BEAUTY_MAX = 100                  # 实时画面美白强度上限（0 = 关闭�
 COMPARE_LOG = os.path.join(BASE_DIR, "compare_log.json")
 COMPARE_LOG_KEEP = 300
 
+# 动漫头像重绘：输出目录（原图 + 动漫图存到同一文件夹）
+ANIME_DIR = os.path.join(BASE_DIR, "avatars")
+ANIME_LOG = os.path.join(BASE_DIR, "anime_log.json")
+ANIME_LOG_KEEP = 500
+
+# 腾讯混元 · 图像风格化（ImageToImage，图生图）。
+# 密钥（SecretId / SecretKey）写在 config.json，不在代码里硬编码；未配置时前端提示。
+# 鉴权：腾讯云 TC3-HMAC-SHA256 签名；接口为同步返回，无需轮询。
+TX_ANIME_HOST = "aiart.tencentcloudapi.com"
+TX_ANIME_SERVICE = "aiart"
+TX_ANIME_VERSION = "2022-12-29"
+TX_ANIME_REGION = "ap-guangzhou"
+TX_ANIME_ACTION = "ImageToImage"
+
+# 图生图风格编号（Styles 数组），挑偏动漫/二次元的几款放到下拉里
+ANIME_STYLES = [
+    {"value": "201", "label": "日系动漫"},
+    {"value": "123", "label": "清新日漫"},
+    {"value": "107", "label": "卡通插画"},
+    {"value": "210", "label": "2.5D 动画"},
+    {"value": "104", "label": "水彩画"},
+    {"value": "134", "label": "厚涂手绘"},
+]
+ANIME_PROMPT = "二次元动漫头像，大眼睛，五官动漫化，保留人物发型与面部特征"
+ANIME_STRENGTH = 0.7
+
 FONT_CANDIDATES = [
     r"C:\Windows\Fonts\msyh.ttc",
     r"C:\Windows\Fonts\simhei.ttf",
@@ -88,6 +114,7 @@ FONT_PATH = next((p for p in FONT_CANDIDATES if os.path.exists(p)), None)
 
 os.makedirs(DB_PATH, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
+os.makedirs(ANIME_DIR, exist_ok=True)
 
 app = Flask(__name__, template_folder=TEMPLATE_DIR)
 app.secret_key = SECRET_KEY
@@ -225,13 +252,15 @@ _cfg_cache = {"mtime": None, "threshold": COSINE_THRESHOLD, "beauty": 0}
 
 
 def load_config():
-    cfg = {"threshold": COSINE_THRESHOLD, "beauty": 0}
+    cfg = {"threshold": COSINE_THRESHOLD, "beauty": 0,
+           "tx_secret_id": "", "tx_secret_key": ""}
     if os.path.exists(CONFIG_DB):
         try:
             with open(CONFIG_DB, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
-                cfg.update({k: v for k, v in data.items() if k in ("threshold", "beauty")})
+                cfg.update({k: v for k, v in data.items()
+                            if k in ("threshold", "beauty", "tx_secret_id", "tx_secret_key")})
         except Exception as e:
             print("参数文件读取失败：", e)
     return cfg
@@ -445,6 +474,122 @@ def append_compare_log(faces):
         } for f in faces],
     })
     save_compare_log(records)
+
+
+# ===================== 动漫头像重绘（在线接口） =====================
+def load_anime_log():
+    if not os.path.exists(ANIME_LOG):
+        return []
+    try:
+        with open(ANIME_LOG, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as e:
+        print("动漫重绘记录读取失败：", e)
+        return []
+    records = data.get("records", []) if isinstance(data, dict) else data
+    return records if isinstance(records, list) else []
+
+
+def save_anime_log(records):
+    try:
+        with open(ANIME_LOG, "w", encoding="utf-8") as f:
+            json.dump({"records": records[-ANIME_LOG_KEEP:]}, f,
+                      ensure_ascii=False, indent=1)
+    except Exception as e:
+        print("动漫重绘记录写入失败：", e)
+
+
+def _anime_api_conf():
+    cfg = load_config()
+    return str(cfg.get("tx_secret_id") or "").strip(), \
+           str(cfg.get("tx_secret_key") or "").strip()
+
+
+def _tx_sign_request(secret_id, secret_key, timestamp, payload_str):
+    """腾讯云 TC3-HMAC-SHA256 签名，返回请求头所需 Authorization / Content-Type。"""
+    import hashlib
+    import hmac as hmac_mod
+
+    date = time.strftime("%Y-%m-%d", time.gmtime(timestamp))
+    service = TX_ANIME_SERVICE
+    credential_scope = "%s/%s/tc3_request" % (date, service)
+
+    ct = "application/json"
+    canonical_headers = "content-type:%s\nhost:%s\n" % (ct, TX_ANIME_HOST)
+    signed_headers = "content-type;host"
+    hashed_payload = hashlib.sha256(payload_str.encode("utf-8")).hexdigest()
+
+    canonical_request = "\n".join([
+        "POST", "/", "", canonical_headers, signed_headers, hashed_payload
+    ])
+    hashed_canonical = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()
+    string_to_sign = "\n".join([
+        "TC3-HMAC-SHA256", str(timestamp), credential_scope, hashed_canonical
+    ])
+
+    secret_date = hmac_mod.new(("TC3" + secret_key).encode("utf-8"),
+                               date.encode("utf-8"), hashlib.sha256).digest()
+    secret_service = hmac_mod.new(secret_date, service.encode("utf-8"),
+                                  hashlib.sha256).digest()
+    secret_signing = hmac_mod.new(secret_service, b"tc3_request",
+                                  hashlib.sha256).digest()
+    signature = hmac_mod.new(secret_signing, string_to_sign.encode("utf-8"),
+                             hashlib.sha256).hexdigest()
+
+    authorization = "TC3-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s" % (
+        secret_id, credential_scope, signed_headers, signature)
+    return authorization, ct
+
+
+def _tx_call_anime(secret_id, secret_key, image_b64, style):
+    """调用混元图像风格化（图生图，同步），返回动漫图 URL。失败抛带消息的异常。"""
+    import requests
+
+    payload = {
+        "InputImage": image_b64,   # 纯 base64，不带 data: 前缀
+        "Prompt": ANIME_PROMPT,
+        "Styles": [style],
+        "Strength": ANIME_STRENGTH,
+        "RspImgType": "url",
+    }
+    payload_str = json.dumps(payload, ensure_ascii=False)
+    timestamp = int(time.time())
+    authorization, ct = _tx_sign_request(secret_id, secret_key, timestamp, payload_str)
+
+    headers = {
+        "Authorization": authorization,
+        "Content-Type": ct,
+        "Host": TX_ANIME_HOST,
+        "X-TC-Action": TX_ANIME_ACTION,
+        "X-TC-Timestamp": str(timestamp),
+        "X-TC-Version": TX_ANIME_VERSION,
+        "X-TC-Region": TX_ANIME_REGION,
+    }
+    resp = requests.post("https://" + TX_ANIME_HOST, headers=headers,
+                         data=payload_str.encode("utf-8"), timeout=30)
+    try:
+        data = resp.json()
+    except Exception:
+        raise RuntimeError("服务返回异常（HTTP %d）" % resp.status_code)
+
+    response = data.get("Response") or {}
+    err = response.get("Error")
+    if err:
+        code = err.get("Code") or ""
+        msg = err.get("Message") or "腾讯云接口错误"
+        raise RuntimeError(("%s：%s" % (code, msg)) if code else msg)
+    result = response.get("ResultImage")
+    if not result:
+        raise RuntimeError("接口未返回动漫图片")
+    return result
+
+
+def _download_to(url, save_path):
+    import requests
+    resp = requests.get(url, timeout=30)
+    resp.raise_for_status()
+    with open(save_path, "wb") as f:
+        f.write(resp.content)
 
 
 # ===================== 登录校验 =====================
@@ -988,6 +1133,16 @@ def admins_page():
     return render_template("admins.html", **ctx)
 
 
+@app.route('/anime')
+@login_required_page
+def anime_page():
+    ctx = page_context("anime", "动漫头像")
+    ctx["anime_styles"] = ANIME_STYLES
+    cfg = load_config()
+    ctx["anime_ready"] = bool(cfg.get("tx_secret_id"))
+    return render_template("anime.html", **ctx)
+
+
 
 
 @app.route('/db_image/<name>/<filename>')
@@ -995,6 +1150,15 @@ def admins_page():
 def db_image(name, filename):
     """把 face_database 里的样本图给前端展示（仅登录后可访问）。"""
     return send_from_directory(os.path.join(DB_PATH, name), filename)
+
+
+@app.route('/anime_image/<batch>/<filename>')
+@login_required_page
+def anime_image(batch, filename):
+    """展示 avatars 目录下保存的原图 / 动漫图（挡路径穿越）。"""
+    batch = os.path.basename(batch)
+    filename = os.path.basename(filename)
+    return send_from_directory(os.path.join(ANIME_DIR, batch), filename)
 
 
 def login_stats():
@@ -1382,6 +1546,104 @@ def api_compare_log():
     limit = max(1, min(50, limit))
     records = load_compare_log()
     return jsonify({"code": 1, "items": list(reversed(records))[:limit], "total": len(records)})
+
+
+# ===================== 动漫头像接口 =====================
+@app.route('/api/anime/meta')
+@login_required_api
+def api_anime_meta():
+    cfg = load_config()
+    return jsonify({
+        "code": 1,
+        "ready": bool(str(cfg.get("tx_secret_id") or "").strip()),
+        "styles": ANIME_STYLES,
+    })
+
+
+@app.route('/api/anime/convert', methods=['POST'])
+@login_required_api
+def api_anime_convert():
+    secret_id, secret_key = _anime_api_conf()
+    if not secret_id or not secret_key:
+        return jsonify({"code": 0, "msg": "尚未配置腾讯云密钥，请先在 config.json 填入 tx_secret_id / tx_secret_key"})
+
+    file = request.files.get("file")
+    if not file:
+        return jsonify({"code": 0, "msg": "未上传图片"})
+
+    style = str(request.form.get("style_index") or "").strip()
+    if not any(s["value"] == style for s in ANIME_STYLES):
+        style = ANIME_STYLES[0]["value"]
+
+    raw = np.frombuffer(file.read(), dtype=np.uint8)
+    frame = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+    if frame is None:
+        return jsonify({"code": 0, "msg": "图片解码失败"})
+
+    # 限制上传尺寸，避免超过接口 2000*2000 分辨率上限
+    h, w = frame.shape[:2]
+    if max(h, w) > 2000:
+        scale = 2000.0 / max(h, w)
+        frame = cv2.resize(frame, (int(w * scale), int(h * scale)))
+
+    ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    if not ok:
+        return jsonify({"code": 0, "msg": "图片编码失败"})
+    image_b64 = base64.b64encode(buf).decode("utf-8")
+
+    # 同一批次目录：原图 + 动漫图放在一起
+    batch = time.strftime("%Y%m%d_%H%M%S")
+    batch_dir = os.path.join(ANIME_DIR, batch)
+    os.makedirs(batch_dir, exist_ok=True)
+    orig_name = "original.jpg"
+    anime_name = "anime.jpg"
+    orig_path = os.path.join(batch_dir, orig_name)
+    anime_path = os.path.join(batch_dir, anime_name)
+    cv_imwrite(orig_path, frame)
+
+    try:
+        anime_url = _tx_call_anime(secret_id, secret_key, image_b64, style)
+        _download_to(anime_url, anime_path)
+    except Exception as e:
+        return jsonify({"code": 0, "msg": str(e)})
+
+    # 记录留痕
+    records = load_anime_log()
+    records.append({
+        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "operator": current_operator(),
+        "batch": batch,
+        "style": style,
+        "orig": orig_name,
+        "anime": anime_name,
+    })
+    save_anime_log(records)
+
+    return jsonify({
+        "code": 1,
+        "msg": "动漫头像已生成",
+        "batch": batch,
+        "orig_url": url_for('anime_image', batch=batch, filename=orig_name),
+        "anime_url": url_for('anime_image', batch=batch, filename=anime_name),
+    })
+
+
+@app.route('/api/anime/history')
+@login_required_api
+def api_anime_history():
+    records = load_anime_log()
+    out = []
+    for rec in reversed(records[:20]):
+        batch = rec.get("batch", "")
+        if not batch:
+            continue
+        out.append({
+            "time": rec.get("time", ""),
+            "operator": rec.get("operator", ""),
+            "orig_url": url_for('anime_image', batch=batch, filename=rec.get("orig", "original.jpg")),
+            "anime_url": url_for('anime_image', batch=batch, filename=rec.get("anime", "anime.jpg")),
+        })
+    return jsonify({"code": 1, "items": out, "total": len(records)})
 
 
 # ===================== 人员库接口 =====================
