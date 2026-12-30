@@ -50,6 +50,9 @@ DETECT_SCORE = 0.70               # YuNet 检测置信度下限
 COSINE_THRESHOLD = 0.363          # SFace 官方阈值；认不出可降到 0.30，误认就调高
 FACE_SIZE = (112, 112)            # SFace 输入尺寸
 
+# 遮挡（口罩 / 手部遮挡）启发式判定：鼻点以下区域肤色像素占比低于此值，判定为被遮挡
+OCCLUSION_SKIN_RATIO_MIN = 0.30
+
 WEB_HOST = "127.0.0.1"
 WEB_PORT = 5000
 
@@ -703,6 +706,39 @@ def face_feature(frame, face):
         return None
 
 
+def _skin_mask(roi_bgr):
+    """返回肤色二值掩码（HSV 宽范围，覆盖常见肤色与光照）。"""
+    hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
+    lower1 = np.array([0, 30, 50])
+    upper1 = np.array([22, 170, 255])
+    lower2 = np.array([160, 30, 50])
+    upper2 = np.array([180, 170, 255])
+    return cv2.inRange(hsv, lower1, upper1) | cv2.inRange(hsv, lower2, upper2)
+
+
+def assess_occlusion(frame, face):
+    """启发式判断下半脸是否被口罩 / 手等遮挡。
+    依据鼻点以下区域的肤色像素占比：口罩、围巾等非肤色覆盖会让占比明显偏低。
+    返回 (occluded: bool, reason: str)。"""
+    h, w = frame.shape[:2]
+    x, y, bw, bh = [int(v) for v in face[:4]]
+    nose_y = float(face[9])
+    rx1 = max(0, x + int(bw * 0.15))
+    rx2 = min(w, x + int(bw * 0.85))
+    ry1 = max(0, int(nose_y))
+    ry2 = min(h, y + bh)
+    if ry2 <= ry1 or rx2 <= rx1:
+        return True, "遮挡"
+    roi = frame[ry1:ry2, rx1:rx2]
+    if roi.size == 0:
+        return True, "遮挡"
+    skin = _skin_mask(roi)
+    ratio = float(np.count_nonzero(skin)) / skin.size
+    if ratio < OCCLUSION_SKIN_RATIO_MIN:
+        return True, "遮挡"
+    return False, ""
+
+
 def image_feature(img):
     """从一张图里提特征：优先检测人脸，检测不到就整图 resize 兜底。"""
     faces = detect_faces(img)
@@ -898,13 +934,32 @@ def detect_and_recognize(frame, features, names):
 
     for face in faces:
         x, y, w, h = [int(v) for v in face[:4]]
+
+        occluded, _ = assess_occlusion(frame, face)
+        if occluded:
+            results.append({
+                "name": "遮挡",
+                "score": 0.0,
+                "box": [x, y, w, h],
+                "occluded": True,
+            })
+            color = (0, 165, 255)  # 橙色：遮挡提示
+            cv2.rectangle(out, (x, y), (x + w, y + h), color, 3)
+            font_size = max(22, int(h * 0.28))
+            text_y = y - font_size - 12
+            if text_y < 0:
+                text_y = y + 6
+            out = draw_label(out, "遮挡 · 请摘口罩", x, text_y, font_size, color)
+            continue
+
         feat = face_feature(frame, face)
         name, score = match_feature(feat, features, names)
 
         results.append({
             "name": name,
             "score": round(score, 3),
-            "box": [x, y, w, h]
+            "box": [x, y, w, h],
+            "occluded": False,
         })
 
         color = (0, 200, 0) if name != "未知" else (0, 0, 230)
@@ -1921,6 +1976,35 @@ def api_compare():
 
     for face in faces[:6]:
         x, y, w, h = [int(v) for v in face[:4]]
+
+        crop = frame[max(0, y):max(0, y + h), max(0, x):max(0, x + w)]
+        target_b64 = ""
+        if crop.size:
+            ok, buf = cv2.imencode(".jpg", crop)
+            if ok:
+                target_b64 = base64.b64encode(buf).decode("utf-8")
+
+        occluded, _ = assess_occlusion(frame, face)
+        if occluded:
+            color = (0, 165, 255)  # 橙色：遮挡提示
+            cv2.rectangle(out, (x, y), (x + w, y + h), color, 3)
+            font_size = max(22, int(h * 0.28))
+            text_y = y - font_size - 12
+            if text_y < 0:
+                text_y = y + 6
+            out = draw_label(out, "遮挡 · 请摘口罩", x, text_y, font_size, color)
+            results.append({
+                "name": "遮挡",
+                "score": 0.0,
+                "box": [x, y, w, h],
+                "passed": False,
+                "occluded": True,
+                "target": target_b64,
+                "db_url": "",
+                "samples": 0,
+            })
+            continue
+
         feat = face_feature(frame, face)
         name, score = match_feature(feat, features, names)
         known = name != "未知"
@@ -1934,13 +2018,6 @@ def api_compare():
             text_y = y + 6
         out = draw_label(out, "%s %.1f%%" % (name, score * 100),
                          x, text_y, font_size, color)
-
-        crop = frame[max(0, y):max(0, y + h), max(0, x):max(0, x + w)]
-        target_b64 = ""
-        if crop.size:
-            ok, buf = cv2.imencode(".jpg", crop)
-            if ok:
-                target_b64 = base64.b64encode(buf).decode("utf-8")
 
         db_url, samples = "", 0
         if known:
@@ -1959,6 +2036,7 @@ def api_compare():
             "score": round(score, 4),
             "box": [x, y, w, h],
             "passed": bool(known),
+            "occluded": False,
             "target": target_b64,
             "db_url": db_url,
             "samples": samples,

@@ -4,7 +4,6 @@
 <div class="page-head">
     <div>
         <h1>实时识别</h1>
-        <p class="page-desc">调用服务器摄像头逐帧检测与比对，识别结果以 MJPEG 画面实时回传</p>
     </div>
     <div class="page-actions">
         <button class="btn btn-primary" id="startBtn" type="button">启动实时识别</button>
@@ -76,5 +75,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
+<script src="{{ url_for('static', filename='js/realtime.js') }}?v=20261230b"></script>
 {% endblock %}

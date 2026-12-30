@@ -4,7 +4,6 @@
 <div class="page-head">
     <div>
         <h1>结果对比</h1>
-        <p class="page-desc">上传一张图片，逐张人脸与特征库做余弦相似度比对，给出判定结果与匹配样本</p>
     </div>
     <div class="page-actions">
         <span class="pill">判定阈值 {{ threshold }}</span>
@@ -72,5 +71,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/compare.js') }}"></script>
+<script src="{{ url_for('static', filename='js/compare.js') }}?v=20261230b"></script>
 {% endblock %}

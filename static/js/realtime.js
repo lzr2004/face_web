@@ -96,23 +96,24 @@
         resultEmpty.hidden = true;
 
         resultList.innerHTML = faces.map(f => {
-            const known = f.name && f.name !== '未知';
+            const occluded = !!f.occluded;
+            const known = !occluded && f.name && f.name !== '未知';
             const pct = Math.max(0, Math.min(100, (f.score || 0) * 100));
             return `
                 <li class="result-row">
                     <div class="rr-main">
-                        <div class="rr-name">${known ? App.escapeHTML(f.name) : '未知人员'}</div>
+                        <div class="rr-name">${occluded ? '遮挡（请摘口罩）' : (known ? App.escapeHTML(f.name) : '未知人员')}</div>
                         <div class="rr-sub">BBox ${f.box ? f.box.join(', ') : '-'}</div>
-                        <div class="bar ${known ? '' : 'is-err'}"><i style="width:${pct.toFixed(1)}%"></i></div>
+                        ${occluded ? '' : `<div class="bar ${known ? '' : 'is-err'}"><i style="width:${pct.toFixed(1)}%"></i></div>`}
                     </div>
-                    <div class="rr-score">${pct.toFixed(1)}%</div>
-                    <span class="badge ${known ? 'badge-ok' : 'badge-err'}">${known ? '通过' : '未匹配'}</span>
+                    <div class="rr-score">${occluded ? '--' : pct.toFixed(1) + '%'}</div>
+                    <span class="badge ${occluded ? 'badge-warn' : (known ? 'badge-ok' : 'badge-err')}">${occluded ? '需摘口罩' : (known ? '通过' : '未匹配')}</span>
                 </li>`;
         }).join('');
 
         const now = Date.now();
         faces.forEach(f => {
-            if (!f.name || f.name === '未知') return;
+            if (!f.name || f.name === '未知' || f.occluded) return;
             if (!lastSeen[f.name] || now - lastSeen[f.name] > 3000) {
                 lastSeen[f.name] = now;
                 hits += 1;

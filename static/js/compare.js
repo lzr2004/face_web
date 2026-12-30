@@ -59,14 +59,18 @@
     }
 
     function cardMarkup(f, rank, threshold) {
-        const known = f.name && f.name !== '未知';
+        const occluded = !!f.occluded;
+        const known = !occluded && f.name && f.name !== '未知';
         const pct = Math.max(0, Math.min(100, (f.score || 0) * 100));
         const thPct = Math.max(0, Math.min(100, threshold * 100));
+        const badgeCls = occluded ? 'badge-warn' : (known ? 'badge-ok' : 'badge-err');
+        const badgeText = occluded ? '需摘口罩' : (known ? '比对通过' : '未匹配');
+        const displayName = occluded ? '遮挡（请摘口罩）' : (known ? App.escapeHTML(f.name) : '未知人员');
         return `
             <article class="card compare-card ${rank === 1 ? 'is-top' : ''}">
                 <div class="cc-head">
                     <h3><span class="rank">#${rank}</span> 对比结果</h3>
-                    <span class="badge ${known ? 'badge-ok' : 'badge-err'}">${known ? '比对通过' : '未匹配'}</span>
+                    <span class="badge ${badgeCls}">${badgeText}</span>
                 </div>
                 <div class="pair">
                     <div class="face-box">
@@ -81,28 +85,29 @@
                     </div>
                 </div>
                 <div class="score-row">
-                    ${ringMarkup(f.score || 0, known)}
+                    ${occluded ? '<div class="ring"><div class="ring-num">--</div></div>' : ringMarkup(f.score || 0, known)}
                     <div class="meta-list">
-                        <div class="meta-row"><span>识别姓名</span><b>${known ? App.escapeHTML(f.name) : '未知人员'}</b></div>
-                        <div class="meta-row"><span>余弦相似度</span><b class="mono">${(f.score || 0).toFixed(3)}</b></div>
+                        <div class="meta-row"><span>识别姓名</span><b>${displayName}</b></div>
+                        <div class="meta-row"><span>余弦相似度</span><b class="mono">${occluded ? '--' : (f.score || 0).toFixed(3)}</b></div>
                         <div class="meta-row"><span>判定阈值</span><b class="mono">${threshold.toFixed(3)}</b></div>
                         <div class="meta-row"><span>库内样本</span><b class="mono">${f.samples || 0} 张</b></div>
-                        <div class="threshold-line">
+                        ${occluded ? '' : `<div class="threshold-line">
                             <div class="tl-bar"><i style="width:${pct}%"></i><em style="left:${thPct}%"></em></div>
                             <span>${pct.toFixed(1)}%</span>
-                        </div>
+                        </div>`}
                     </div>
                 </div>
             </article>`;
     }
 
     function renderSummary(faces) {
-        const passed = faces.filter(f => f.name && f.name !== '未知').length;
+        const passed = faces.filter(f => !f.occluded && f.name && f.name !== '未知').length;
+        const occluded = faces.filter(f => f.occluded).length;
         const best = faces.reduce((m, f) => Math.max(m, f.score || 0), 0);
         summary.hidden = !faces.length;
         $('sumTotal').textContent = faces.length;
         $('sumPassed').textContent = passed;
-        $('sumUnknown').textContent = faces.length - passed;
+        $('sumUnknown').textContent = faces.length - passed - occluded;
         $('sumBest').textContent = faces.length ? (best * 100).toFixed(1) + '%' : '--';
     }
 
@@ -150,7 +155,7 @@
             }
 
             grid.innerHTML = faces.map((f, i) => cardMarkup(f, i + 1, threshold)).join('');
-            const okCount = faces.filter(f => f.name && f.name !== '未知').length;
+            const okCount = faces.filter(f => !f.occluded && f.name && f.name !== '未知').length;
             App.toast('比对完成：' + okCount + ' / ' + faces.length + ' 张通过', okCount ? 'ok' : 'err');
             loadHistory();
         } catch (e) {
@@ -181,9 +186,9 @@
         const faces = item.faces || [];
         const detail = faces.map(f => `
             <li>
-                <span class="mono">${App.escapeHTML(f.name)}</span>
-                <span class="mono ${f.passed ? 'ok-text' : 'err-text'}">${(Number(f.score) * 100).toFixed(1)}%</span>
-                <span class="badge ${f.passed ? 'badge-ok' : 'badge-err'}">${f.passed ? '通过' : '未匹配'}</span>
+                <span class="mono">${App.escapeHTML(f.occluded ? '遮挡' : f.name)}</span>
+                <span class="mono ${f.passed ? 'ok-text' : 'err-text'}">${f.occluded ? '--' : (Number(f.score) * 100).toFixed(1) + '%'}</span>
+                <span class="badge ${f.occluded ? 'badge-warn' : (f.passed ? 'badge-ok' : 'badge-err')}">${f.occluded ? '需摘口罩' : (f.passed ? '通过' : '未匹配')}</span>
             </li>`).join('');
 
         return `
